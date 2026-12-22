@@ -1,17 +1,32 @@
 import type { Verdict } from './sim'
 
-export const game = {
-  id: 'split-the-g',
-  title: 'Split the G',
-  route: '/split-the-g',
-  /** Leaderboard: highest wins, shown with two decimals. */
-  scoreUnit: '%',
+export const game = { id: 'split-the-g', title: 'Split the G', route: '/split-the-g' }
+
+export interface Entry extends Verdict {
+  name: string
+  mine: boolean
 }
 
-/** What the page needs from the server. On the site, back these with two functions. */
+/** Today's results. */
+export interface DayView {
+  /** Such as 2026-12-22. */
+  day: string
+  serverNow: number
+  /** Midnight, when everyone gets a new pour. */
+  resetsAt: number
+  /** How many people have poured today. */
+  poured: number
+  /** Best first. Empty until you've poured: where everyone landed is a surprise. */
+  board: Entry[]
+  /** Yesterday's winner. */
+  champion?: { name: string; score: number }
+}
+
+/** What the page needs from the server. Throw an Error with a readable message to refuse. */
 export interface SplitTheGApi {
-  /** Uses today's try and gives back its seed. Throw an Error with a readable message to refuse. */
+  state(): Promise<DayView>
+  /** Uses today's pour. If it was started but never finished, gives the same one back. */
   start(): Promise<{ id: string; seed: number }>
-  /** Judges the pour. `canRetry` shows the "Pour again" button. */
-  finish(id: string, stopMs: number): Promise<Verdict & { canRetry: boolean }>
+  /** Scores the pour. Sending the same one again changes nothing. */
+  finish(id: string, stopMs: number): Promise<DayView>
 }

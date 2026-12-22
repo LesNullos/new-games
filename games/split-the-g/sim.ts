@@ -3,6 +3,8 @@
 /** Levels are a percentage of the glass. This is the middle of the G. */
 export const TARGET = 62
 export const FULL = 100
+/** How long beer takes to fall from the tap into the glass. */
+export const FALL_MS = 380
 /** Points lost for each 1% of the glass you're off by. */
 const PENALTY = 4
 
@@ -41,11 +43,15 @@ export function createPour(seed: number): Pour {
   }
 }
 
+/** How much has left the tap. After the stop, all of it still lands: this is what counts. */
 export function levelAt(pour: Pour, ms: number): number {
   const t = Math.max(0, ms) / 1000
   const wave = Math.sin(pour.rhythm * t + pour.phase) - Math.sin(pour.phase)
   return Math.min(FULL, pour.speed * t + (pour.surge * wave) / pour.rhythm)
 }
+
+/** What you see in the glass: it runs behind the tap, and catches up once you stop. */
+export const landedAt = (pour: Pour, ms: number, stopMs = Infinity) => levelAt(pour, Math.min(ms - FALL_MS, stopMs))
 
 export function judge(seed: number, stopMs: number): Verdict {
   if (!Number.isFinite(stopMs) || stopMs < 0) throw new Error('Bad stop time')

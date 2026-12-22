@@ -6,7 +6,8 @@
     "dev": "vite",
     "test": "vitest run",
     "check": "vue-tsc --noEmit",
-    "build": "vite build"
+    "build": "vite build",
+    "phone": "vite --host"
   },
   "dependencies": {
     "vue": "^3.5.48"

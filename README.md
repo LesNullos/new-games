@@ -1,11 +1,18 @@
 # Nullos new games
 
-Game prototypes for nullos.ca. Each folder in `games/` is one game that can be copied into the site, with its own
-README explaining how. `playground/` is only for trying them locally with a fake server.
+Game prototypes for nullos.ca. Each folder in `games/` is one game that can be copied into the site, together
+with `games/shared/` (sounds and confetti). Its README explains how. `playground/` is only for trying them locally. Its fake server is
+shared, so phones and tabs open on the same playground play together.
 
 ```sh
 npm install
-npm run dev     # play it
+npm run dev     # play it on this computer
+npm run phone   # play it on an iPhone: open the "Network" link on the same Wi-Fi
 npm test        # check the rules
 npm run check   # check the types
 ```
+
+Players mostly use the iPhone home-screen app, so check every game on a phone.
+
+Each game's rules are separate from its screen. `server.ts` files hold the secrets (when Peep falls, who wins the Derby), so
+only the server may import them.

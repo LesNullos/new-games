@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { createPour, FULL, judge, levelAt, TARGET } from './sim'
+import { createPour, FALL_MS, FULL, judge, landedAt, levelAt, TARGET } from './sim'
 
 const seeds = Array.from({ length: 200 }, (_, i) => i * 7919)
 
@@ -30,6 +30,18 @@ test('every pour can be split, in a playable amount of time', () => {
     expect(ms).toBeGreaterThan(2000)
     expect(ms).toBeLessThan(6500)
     expect(judge(seed, ms).score).toBeGreaterThan(99.5)
+  }
+})
+
+test('beer still in the air lands after you stop, and counts', () => {
+  for (const seed of seeds) {
+    const pour = createPour(seed)
+    const stop = timeTo(seed, TARGET)
+    const seen = landedAt(pour, stop, stop)
+    const final = landedAt(pour, stop + FALL_MS, stop)
+    expect(final - seen).toBeGreaterThan(1)
+    expect(landedAt(pour, stop + 5000, stop)).toBe(final)
+    expect(judge(seed, stop).offBy).toBeCloseTo(final - TARGET, 1)
   }
 })
 

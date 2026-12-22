@@ -1,6 +1,5 @@
-import { createApp, h } from 'vue'
-import SplitTheGPage from '../games/split-the-g/SplitTheGPage.vue'
-import { fakeSplitTheG } from './fakeServer'
+import { createApp } from 'vue'
+import App from './App.vue'
 import './style.css'
 
-createApp({ render: () => h(SplitTheGPage, { api: fakeSplitTheG }) }).mount('#app')
+createApp(App).mount('#app')
