@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+@source '../games';
+
+/* Stand-ins for the styles nullos.ca already has. Playground only: don't copy these to the site. */
+@theme {
+  --color-yellowy: #ffe927;
+  --color-bluey: #70acfe;
+  --color-greeny: #5fd0b4;
+  --color-reddy: #ff6161;
+  --font-tusker-7600: tusker-7600, Impact, sans-serif;
+  --shadow-cartoon: 3px 3px 0 0 #000;
+}
