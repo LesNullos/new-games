@@ -1,6 +1,6 @@
 // The rules only: no drawing, no clock, no Math.random. The server can import this file as is.
 
-/** Levels are a percentage of the glass. This is the middle of the G. */
+/** Levels are a percentage of the glass. This is the top of the G's bar. */
 export const TARGET = 62
 export const FULL = 100
 /** How long beer takes to fall from the tap into the glass. */
@@ -18,7 +18,7 @@ export interface Pour {
 export interface Verdict {
   /** 0 to 100, two decimals. Higher is better. */
   score: number
-  /** Percent of the glass above (+) or below (-) the middle of the G. */
+  /** Percent of the glass above (+) or below (-) the top of the G's bar. */
   offBy: number
   spilled: boolean
 }

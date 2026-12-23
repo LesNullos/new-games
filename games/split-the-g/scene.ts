@@ -100,7 +100,7 @@ export interface View {
   /** From 1 while the beer lands to 0 when it's calm. */
   stir: number
   spilled: boolean
-  /** Show where the middle of the G was. */
+  /** Show where the top of the G's bar was. */
   reveal: boolean
   /** Milliseconds, for the bubbles and the stream's wobble. */
   time: number
@@ -178,31 +178,26 @@ export function drawScene(c: CanvasRenderingContext2D, view: View) {
     }
   }
 
-  // The G is drawn by hand, so its bar is exactly on the target on every phone, whatever fonts it has
+  // The G is drawn by hand, so the top of its bar is exactly on the target on every phone, whatever fonts it has
   const g = TARGET_Y
+  const THICK = 15
+  const bar = g + THICK / 2
   c.save()
   c.lineCap = 'butt'
   c.lineJoin = 'miter'
-  for (const [size, color, more] of [[27, '#000', 6], [15, '#ffc233', 0]] as const) {
+  for (const [size, color, more] of [[THICK + 12, '#000', 6], [THICK, '#ffc233', 0]] as const) {
     c.strokeStyle = color
     c.lineWidth = size
     c.beginPath()
-    c.moveTo(MIDDLE + 19, g - 17 + more)
-    c.lineTo(MIDDLE + 19, g - 22)
-    c.bezierCurveTo(MIDDLE + 19, g - 47, MIDDLE - 19, g - 47, MIDDLE - 19, g - 22)
-    c.lineTo(MIDDLE - 19, g + 22)
-    c.bezierCurveTo(MIDDLE - 19, g + 47, MIDDLE + 19, g + 47, MIDDLE + 19, g + 22)
-    c.lineTo(MIDDLE + 19, g)
-    c.lineTo(MIDDLE - 1 - more, g)
+    c.moveTo(MIDDLE + 19, g - 23 + more)
+    c.lineTo(MIDDLE + 19, g - 27)
+    c.bezierCurveTo(MIDDLE + 19, g - 52, MIDDLE - 19, g - 52, MIDDLE - 19, g - 27)
+    c.lineTo(MIDDLE - 19, g + 27)
+    c.bezierCurveTo(MIDDLE - 19, g + 52, MIDDLE + 19, g + 52, MIDDLE + 19, g + 27)
+    c.lineTo(MIDDLE + 19, bar)
+    c.lineTo(MIDDLE - 1 - more, bar)
     c.stroke()
   }
-  // The line to hit
-  c.strokeStyle = '#000'
-  c.lineWidth = 2
-  c.beginPath()
-  c.moveTo(MIDDLE - 1, g)
-  c.lineTo(MIDDLE + 26.5, g)
-  c.stroke()
   c.restore()
 
   // The beer line stays readable across the G

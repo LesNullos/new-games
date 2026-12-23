@@ -1,6 +1,6 @@
 # Split the G
 
-Stop the pour so the beer line ends in the middle of the G. Beer still falling when you stop lands too. One pour a day,
+Stop the pour so the beer line ends flush with the top of the G's bar. Beer still falling when you stop lands too. One pour a day,
 then you see where everyone else landed. `view` keeps the results hidden from anyone who hasn't poured yet. Pouring is free, and
 the three closest share the day's jackpot at midnight.
 

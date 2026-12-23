@@ -13,7 +13,7 @@ import { createPour, FALL_MS, FULL, landedAt, TARGET, type Pour } from './sim'
 const HOW_TO = [
   'Tap to start the pour, and tap again to stop.',
   'Stop early: the beer still falling lands too.',
-  'One pour a day. At midnight, the 3 closest to the middle of the G share the jackpot.',
+  "Get the beer flush with the top of the G's bar. At midnight, the 3 closest share the jackpot.",
 ]
 const props = defineProps<{ api: SplitTheGApi }>()
 /** For the site's own sounds and haptics. */
@@ -81,7 +81,7 @@ const detail = computed(() => {
   const r = result.value
   if (!r) return ''
   if (r.spilled) return 'You poured it all over the bar.'
-  if (r.offBy === 0) return 'Dead centre.'
+  if (r.offBy === 0) return 'Perfectly flush.'
   return `${Math.abs(r.offBy).toFixed(2)}% of a glass too ${r.offBy > 0 ? 'high' : 'low'}`
 })
 
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="state === 'ready' || state === 'starting'">
           <p class="font-tusker-7600 text-2xl uppercase">{{ club?.data ? `Split ${club.data.pot.toLocaleString('en-CA')} coins` : 'One pour. Make it count.' }}</p>
-          <p class="text-sm font-bold">Get the beer line to the middle of the G. {{ club?.data ? 'The 3 closest share the jackpot at midnight.' : "Stop early: what's still falling lands too." }}</p>
+          <p class="text-sm font-bold">Get the beer flush with the top of the G's bar. {{ club?.data ? 'The 3 closest share the jackpot at midnight.' : "Stop early: what's still falling lands too." }}</p>
           <p class="mt-1 text-sm font-bold text-black/60">
             {{ today?.poured ? `${today.poured} poured today. Pour to see where they landed.` : 'Be the first to pour today.' }}
             </p>
