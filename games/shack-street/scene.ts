@@ -11,6 +11,8 @@ export interface MarketView {
   trades: Trade[]
   /** My open trade. */
   mine?: Trade
+  /** Its return so far, such as +12%. */
+  roi: string
   time: number
 }
 
@@ -94,7 +96,7 @@ export function createScene() {
   }
 
   function draw(c: C, w: number, h: number, ratio: number, dt: number, view: MarketView) {
-    const { prices, tick, price, trades, mine, time } = view
+    const { prices, tick, price, trades, mine, roi, time } = view
     c.drawImage(backdrop(w, h, ratio), 0, 0, w, h)
     if (!prices.length) return
 
@@ -121,8 +123,8 @@ export function createScene() {
       c.fillText(String(step), w - 6, yOf(step) - 2)
     }
 
-    const winning = mine && (mine.side === 'up' ? price >= mine.price : price <= mine.price)
-    const color = !mine ? '#ffe927' : winning ? '#5fd0b4' : '#ff6161'
+    // Green only for a real profit, after the fee
+    const color = !mine ? '#ffe927' : roi.startsWith('+') ? '#5fd0b4' : '#ff6161'
     const line = () => {
       c.beginPath()
       prices.forEach((p, i) => c.lineTo(xOf(i), yOf(p)))
@@ -207,6 +209,7 @@ export function createScene() {
     c.stroke()
     c.globalAlpha = 1
     face(c, x, y, 16, mood, time)
+    if (mine) text(c, roi, Math.min(x, w - 40), y - 36, 26, color)
   }
   return { draw }
 }

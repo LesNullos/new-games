@@ -74,6 +74,11 @@ const holding = computed(() => data.value?.trades.find((t) => t.mine && t.closed
 const worthNow = (t: Trade) => t.won ?? worthOf(t.side, t.amount, t.price, newest.value)
 /** What closing right now gives back. */
 const worth = computed(() => (holding.value ? worthNow(holding.value) : 0))
+/** Return on investment, after the fee: what closing right now makes, compared to what was put in. */
+const roi = computed(() => {
+  const trade = holding.value
+  return trade ? `${signed(Math.round((worth.value / trade.amount - 1) * 100))}%` : ''
+})
 const tally = computed(() => [...results.value.values()].reduce((sum, n) => sum + n, 0))
 const change = computed(() => Math.round((newest.value / START_PRICE - 1) * 100))
 const stock = computed(() => stockOf(data.value?.day ?? 0))
@@ -333,6 +338,7 @@ function draw(now: number) {
     price: price.value,
     trades: data.value?.trades ?? [],
     mine: holding.value,
+    roi: roi.value,
     time: now,
   })
 }
@@ -473,9 +479,9 @@ onBeforeUnmount(() => {
         @pointerdown.prevent="close"
         @click="close"
       >
-        <span class="block text-2xl">{{ busy ? 'Closing…' : holding.side === 'up' ? 'Sell for' : 'Close short for' }}</span>
-        <span class="block text-6xl tabular-nums">{{ worth }}</span>
-        <span class="block text-xl tabular-nums">{{ signed(worth - holding.amount) }}</span>
+        <span class="block text-2xl">{{ busy ? 'Closing…' : holding.side === 'up' ? 'Sell for' : 'Close short for' }} {{ worth }}</span>
+        <span class="block text-6xl tabular-nums" data-roi>{{ roi }}</span>
+        <span class="block text-xl tabular-nums">{{ signed(worth - holding.amount) }} on {{ holding.amount }}</span>
       </button>
       <template v-else-if="data">
         <p v-if="phase === 'closed'" class="font-black">Opens in {{ seconds }}. Get in early?</p>
