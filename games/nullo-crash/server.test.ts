@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { BET_MS, MAX, SHOW_MS, timeTo } from './rules'
-import { advance, cashOut, newRound, placeBet, RETURN, view } from './server'
+import { advance, cashOut, cheer, finished, newRound, placeBet, RETURN, view } from './server'
 
 /** A round where Peep falls at `crashAt`, with p1 and p2 in for 10 each. */
 function round(crashAt: number) {
@@ -43,6 +43,22 @@ test('cashing out before the fall pays, after it does not', () => {
   expect(r.bets[1]!.won).toBeUndefined()
 })
 
+test('auto cash-out pays its exact height, but only if Peep gets past it', () => {
+  const r = { ...newRound(1, 0, 0), crashAt: 3 }
+  placeBet(r, 'a', 'A', 1, 10, 0, 2)
+  placeBet(r, 'b', 'B', 1, 10, 0, 3)
+  expect(() => placeBet(r, 'c', 'C', 1, 10, 0, 2.2)).toThrow('heights')
+  placeBet(r, 'd', 'D', 1, 10, 0, null)
+  expect(r.bets[2]!.auto).toBeUndefined()
+  advance(r, at(1.9), () => 0)
+  expect(r.bets[0]!.won).toBeUndefined()
+  // Even when nobody was looking until much later
+  advance(r, at(50), () => 0)
+  expect(r.bets[0]).toMatchObject({ cashedAt: 2, won: 20 })
+  expect(r.bets[1]!.won).toBeUndefined()
+  expect(view(r, 'b', at(1.5)).players[0]!.auto).toBeUndefined()
+})
+
 test('bets close at takeoff, one each', () => {
   const r = round(2)
   placeBet(r, 'p1', 'One', 1, 50, 0)
@@ -70,4 +86,25 @@ test('flights keep going back to back when nobody is watching', () => {
   // The next one opens exactly when this one closes.
   const closes = r.startAt + timeTo(Math.min(MAX, r.crashAt)) + SHOW_MS
   expect(advance(r, closes + 1, random).startAt).toBeCloseTo(closes + BET_MS, 3)
+})
+
+test('everyone sees a cheer once, and nobody can flood the flight', () => {
+  const r = round(3)
+  cheer(r, 'p1', 'One', '🔥', 1000)
+  cheer(r, 'p1', 'One', '🔥', 1100)
+  cheer(r, 'p3', 'Three', '😱', 1100)
+  expect(() => cheer(r, 'p2', 'Two', 'hello', 1200)).toThrow('Unknown')
+  const [a, b] = view(r, 'p1', 1200).cheers
+  expect(a).toMatchObject({ name: 'One', mine: true })
+  expect(b).toMatchObject({ name: 'Three', emoji: '😱', mine: false })
+  expect(b!.id).toBeGreaterThan(a!.id)
+  expect(JSON.stringify(view(r, 'p1', 1200))).not.toContain('playerId')
+  expect(view(r, 'p1', 9000).cheers).toEqual([])
+})
+
+test('a lost bet is finished only once Peep has fallen', () => {
+  const r = round(2)
+  cashOut(r, 'p1', 1, at(1.5))
+  expect(finished(r, at(1.9)).map((b) => b.playerId)).toEqual(['p1'])
+  expect(finished(r, at(2)).map((b) => b.won)).toEqual([15, undefined])
 })

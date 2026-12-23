@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useClub, type Ticket } from '../shared/club'
+import BetPicker from '../shared/BetPicker.vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { shake, vPop } from '../shared/fx'
+import GameError from '../shared/GameError.vue'
+import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import type { ShackApi, Spin } from './game'
-import { BETS, BRICK, costOf, FLOORS, FREE_SPINS, HATS, isFeature, MORE_HATS, PAYS, WOLVES } from './rules'
+import { game, type ShackApi, type Spin } from './game'
+import PrizeSheet from './PrizeSheet.vue'
+import { BETS, BRICK, costOf, FLOORS, FREE_SPINS, HATS, isFeature, WOLVES } from './rules'
 import type { Act, Bought, SymbolId, Win } from './rules'
-import { drawClimb, drawHouses, drawReels, FEATURE_NAMES, prizeText } from './scene'
-import SymbolPicture from './SymbolPicture.vue'
+import { drawClimb, drawHouses, drawReels, FEATURE_NAMES } from './scene'
 
+const HOW_TO = [
+  'Match a symbol on 3 or more reels in a row, from the left.',
+  '6 hard hats: free spins that build houses, then the wolf blows them down for the prizes.',
+  '3 wolves: climb the mansion. The higher he gets, the more you win.',
+]
 const props = defineProps<{ api: ShackApi }>()
 /** For the site's own haptics. */
 const emit = defineEmits<{ feel: [kind: 'light' | 'success' | 'error'] }>()
@@ -27,6 +36,8 @@ const error = ref('')
 const showPays = ref(false)
 /** Automatic spins left. */
 const auto = ref(0)
+/** Bonuses play three times faster. */
+const fast = ref(false)
 const buying = ref(false)
 const turbo = ref(false)
 const box = ref<HTMLElement>()
@@ -75,6 +86,8 @@ function blurAt(index: number) {
 
 /** Where the reels are heading, once the server has answered. */
 let landing: { symbols: SymbolId[][]; done: () => void } | undefined
+const club = useClub()
+let ticket: Ticket | undefined
 let paid = 0
 let hurry = false
 let tense = -1
@@ -108,11 +121,9 @@ let clock = 0
 const wait = (ms: number) => new Promise<void>((done) => waits.push({ until: clock + ms, done }))
 
 const buttonText = computed(() =>
-  state.value === 'spinning' ? 'Stop' : state.value === 'bonus' ? 'Bonus time!' : `Spin ${bet.value}`,
+  state.value === 'spinning' ? 'Stop' : state.value === 'bonus' ? (fast.value ? 'Fast!' : 'Speed up') : `Spin ${bet.value}`,
 )
 
-const floorsTotal = FLOORS.reduce((sum, f) => sum + f.weight, 0)
-const chanceOf = (weight: number) => `${Number(((weight / floorsTotal) * 100).toPrecision(2))}%`
 
 function shout(text: string, length = 1500) {
   banner.value = { key: ++banners, text }
@@ -124,7 +135,8 @@ function press() {
   if (state.value === 'spinning') {
     hurry = true
     plan()
-  } else if (state.value === 'idle') void play()
+  } else if (state.value === 'bonus') fast.value = true
+  else void play()
 }
 
 function startReels() {
@@ -192,11 +204,17 @@ async function playOnce(buy?: Bought) {
   finishCount()
   error.value = ''
   banner.value = undefined
+  const cost = costOf(bet.value, buy)
+  error.value = club?.refuse(cost) ?? ''
+  if (error.value) {
+    auto.value = 0
+    return emit('feel', 'error')
+  }
   state.value = 'spinning'
   sign = 'Good luck!'
   paid = bet.value
-  const cost = costOf(paid, buy)
   tally.value -= cost
+  ticket = club?.play(game.title, cost)
   startReels()
   emit('feel', 'light')
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -208,6 +226,7 @@ async function playOnce(buy?: Bought) {
   } catch (e) {
     error.value = (e as Error).message
     tally.value += cost
+    ticket?.cancel()
     auto.value = 0
     state.value = 'idle'
     for (const reel of reels) {
@@ -226,6 +245,7 @@ async function playOnce(buy?: Bought) {
   if (!acts.length) {
     if (won) celebrate(won)
     else sign = 'Spin again!'
+    ticket?.done()
     state.value = 'idle'
     return
   }
@@ -239,6 +259,8 @@ async function playOnce(buy?: Bought) {
   await wait(1700)
   finishCount()
   await playBonus(acts, cost)
+  ticket?.done()
+  fast.value = false
   state.value = 'idle'
 }
 
@@ -261,6 +283,7 @@ function showWins(list: Win[], won: number) {
   tense = -1
   if (!won) return
   tally.value += won
+  ticket?.win(won)
   counting = { to: won, at: clock, length: Math.min(1400, 300 + (won / paid) * 120) }
   ticks = 0
 }
@@ -299,6 +322,7 @@ async function playBonus(acts: Act[], cost: number) {
   }
   hud.text = 'Total win'
   tally.value += total
+  ticket?.win(total)
   if (total >= Math.max(cost * 1.5, paid * 10)) celebrate(total)
   else {
     shout(`+${total}`, 1700)
@@ -331,7 +355,7 @@ async function playClimb({ floor, won }: Extract<Act, { kind: 'climb' }>) {
   hud!.total += won
   shout(isFeature(prize) ? `${FEATURE_NAMES[prize]}!` : typeof prize === 'number' ? `+${won}` : `${prize}! +${won}`, 1600)
   const big = isFeature(prize) || won >= paid * 20
-  confetti.value?.burst(0.5, 0.4, won >= paid * 250 ? 400 : big ? 200 : 60)
+  confetti.value?.burst(0.5, 0.4, won >= paid * 200 ? 400 : big ? 200 : 60)
   if (big) shake(box.value, 14)
   sound.win(big)
   emit('feel', 'success')
@@ -477,8 +501,10 @@ function turnReels(dt: number) {
 
 function draw(now: number) {
   frame = requestAnimationFrame(draw)
-  const dt = Math.min(50, Math.max(0, now - last))
+  let dt = Math.min(50, Math.max(0, now - last))
   last = now
+  // The clock runs faster, so everything on it does too
+  if (fast.value) dt *= 3
   clock += dt
   const due = waits.filter((w) => w.until <= clock)
   waits = waits.filter((w) => w.until > clock)
@@ -548,6 +574,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   clearTimeout(bannerTimer)
+  ticket?.leave()
   document.removeEventListener('visibilitychange', onHide)
   sound.close()
 })
@@ -555,16 +582,17 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] [&_button]:cursor-pointer pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <GameHeader :sound="sound">
+    <GameHeader :sound="sound" :game="game" :how-to="HOW_TO" :quiet="state === 'bonus'">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Blow the Shack</h1></slot>
     </GameHeader>
-    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black bg-[#0d1b46]">
+    <ClubSide keys="Space to spin" />
+    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black lg:col-start-1 lg:row-span-full lg:row-start-1 lg:border-y-0 lg:border-r-[3px] bg-[#0d1b46]">
       <canvas ref="canvas" class="absolute inset-0 block h-full w-full" role="img" aria-label="Slot machine"></canvas>
       <p
         class="absolute top-2 left-2 rounded-full border-[3px] border-black px-3 text-lg font-black tabular-nums"
-        :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'bg-white'"
+        :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'invisible'"
         aria-label="Up or down so far"
       >
         {{ tally > 0 ? `+${tally}` : tally }}
@@ -601,74 +629,13 @@ onBeforeUnmount(() => {
           <button type="button" class="mt-1 min-h-11 w-full font-black" @click="buying = false">No thanks</button>
         </div>
       </div>
-      <div v-if="showPays" class="absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-white p-3 text-sm font-bold" role="dialog" aria-label="Prizes">
-        <p>Match a symbol on 3 or more reels in a row from the left. Every way to do it pays. Prizes for a bet of {{ bet }}:</p>
-        <ul class="mt-2 grid grid-cols-2 gap-1.5">
-          <li v-for="(pays, id) in PAYS" :key="id" class="flex items-center gap-2 rounded-xl border-2 border-black px-1.5">
-            <SymbolPicture :symbol="id" class="size-11 shrink-0" />
-            <span class="text-xs leading-tight">
-              <span v-for="(pay, i) in pays" :key="i" class="block">{{ i + 3 }}: {{ (pay * bet) / 10 }}</span>
-            </span>
-          </li>
-        </ul>
-        <p class="mt-2 flex items-center gap-2">
-          <SymbolPicture symbol="wild" class="size-11 shrink-0" />
-          <span>Wild: stands in for anything but hats and wolves.</span>
-        </p>
-        <p class="mt-2 flex items-center gap-2">
-          <SymbolPicture symbol="hat" class="size-11 shrink-0" />
-          <span>
-            {{ HATS }} hats: {{ FREE_SPINS }} free spins. Each hat builds its spot from straw to wood to brick, and {{ MORE_HATS }} hats add a spin.
-            Then the wolf blows every house down for the prizes inside. The builder pig can throw in extra hats.
-          </span>
-        </p>
-        <p class="mt-2 flex items-center gap-2">
-          <SymbolPicture symbol="wolf" class="size-11 shrink-0" />
-          <span>{{ WOLVES }} wolves: climb the mansion. You win the floor where he stops. A brick house can send him up again.</span>
-        </p>
-        <p class="mt-2">Three floors start free spins of their own:</p>
-        <ul class="list-disc pl-5">
-          <li>{{ FEATURE_NAMES.touchUp }}: 2 to 5 reels start with straw.</li>
-          <li>{{ FEATURE_NAMES.home }}: a fourth row, and 5 to 10 spots start with straw.</li>
-          <li>{{ FEATURE_NAMES.mansions }}: every hat builds brick right away.</li>
-        </ul>
-        <p class="mt-2">Chance of stopping at each floor:</p>
-        <ul class="grid grid-cols-2 gap-x-4 text-xs tabular-nums">
-          <li v-for="floor in [...FLOORS].reverse()" :key="floor.prize" class="flex justify-between">
-            <span class="capitalize">{{ prizeText(floor.prize, bet) }}</span><span>{{ chanceOf(floor.weight) }}</span>
-          </li>
-        </ul>
-        <p class="mt-2 text-black/60">About 96% of the bets comes back over time. For bought bonuses, 94 to 96%.</p>
-      </div>
     </div>
 
-    <div class="mx-auto flex w-full max-w-sm shrink-0 flex-col gap-3 p-4 text-center">
-      <p v-if="error" role="alert" class="font-bold text-red-700">{{ error }}</p>
-      <div class="flex gap-2">
-        <div class="grid flex-1 grid-cols-4 gap-2" role="group" aria-label="Your bet">
-          <button
-            v-for="coins in BETS"
-            :key="coins"
-            type="button"
-            class="min-h-11 rounded-xl border-[3px] border-black font-black"
-            :class="bet === coins ? 'bg-black text-white' : 'bg-white'"
-            :aria-pressed="bet === coins"
-            :disabled="state !== 'idle' || auto > 0"
-            @click="bet = coins"
-          >
-            {{ coins }}
-          </button>
-        </div>
-        <button
-          type="button"
-          class="min-h-11 rounded-xl border-[3px] border-black px-3 font-black"
-          :class="showPays ? 'bg-yellowy' : 'bg-white'"
-          :aria-expanded="showPays"
-          @click="showPays = !showPays"
-        >
-          {{ showPays ? 'Close' : 'Prizes' }}
-        </button>
-      </div>
+    <div class="relative mx-auto flex w-full max-w-sm lg:col-start-2 lg:row-start-4 shrink-0 flex-col gap-3 p-4 text-center">
+      <GameError :text="error" />
+      <BetPicker v-model="bet" :bets="BETS" :disabled="state !== 'idle' || auto > 0">
+        <button type="button" class="min-h-11 rounded-full border-[3px] border-black bg-white px-3 font-black" @click="showPays = true">Prizes</button>
+      </BetPicker>
       <div class="flex h-20 gap-2">
         <button
           type="button"
@@ -684,7 +651,8 @@ onBeforeUnmount(() => {
           type="button"
           class="min-w-0 flex-1 rounded-2xl border-[3px] border-black font-tusker-7600 text-3xl uppercase shadow-cartoon active:translate-y-0.5 disabled:opacity-50"
           :class="state === 'spinning' ? 'bg-reddy' : 'bg-yellowy'"
-          :disabled="state === 'bonus'"
+          :disabled="state === 'bonus' && fast"
+          data-key="Space"
           @click="press()"
         >
           {{ buttonText }}
@@ -699,5 +667,6 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+    <PrizeSheet v-if="showPays" :bet="bet" @close="showPays = false" />
   </div>
 </template>

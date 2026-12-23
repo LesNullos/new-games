@@ -105,7 +105,7 @@ export function createScene() {
     const seen = [...prices, price]
     low += (Math.min(...seen, 88) * 0.93 - low) * ease
     high += (Math.max(...seen, 114) * 1.07 - high) * ease
-    const top = 118
+    const top = 106
     const bottom = h - 40
     const span = Math.max(36, Math.min(TICKS, tick * 1.12 + 6))
     const xOf = (at: number) => 10 + (at / span) * (w - 50)

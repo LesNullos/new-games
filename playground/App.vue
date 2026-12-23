@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 import BlowTheShackPage from '../games/blow-the-shack/BlowTheShackPage.vue'
 import { game as shack } from '../games/blow-the-shack/game'
 import { game as crash } from '../games/nullo-crash/game'
@@ -10,6 +10,7 @@ import { game as street } from '../games/shack-street/game'
 import ShackStreetPage from '../games/shack-street/ShackStreetPage.vue'
 import { game as split } from '../games/split-the-g/game'
 import SplitTheGPage from '../games/split-the-g/SplitTheGPage.vue'
+import { CLUB, createClub, type ClubApi } from '../games/shared/club'
 import { connect, me } from './client'
 
 const games = [
@@ -19,7 +20,13 @@ const games = [
   { ...street, page: ShackStreetPage, api: connect(street.id) },
   { ...plinko, page: PlinkoPage, api: connect(plinko.id) },
 ]
-const menu = connect<{ skipDay(): Promise<void> }>('menu')
+const menu = connect<{ skipDay(): Promise<void>; refill(): Promise<void> }>('menu')
+provide(CLUB, createClub(connect<ClubApi>('club')))
+const refilled = ref(false)
+async function refill() {
+  await menu.refill()
+  refilled.value = true
+}
 const skipped = ref(false)
 async function skipDay() {
   await menu.skipDay()
@@ -51,6 +58,9 @@ const current = computed(() => games.find((g) => `#${g.route}` === hash.value))
       class="rounded-2xl border-[3px] border-black bg-yellowy p-4 text-center text-lg font-black shadow-cartoon"
       >{{ g.title }}</a
     >
+    <button type="button" class="min-h-11 font-bold underline" @click="refill">
+      {{ refilled ? 'You have at least 1000 coins again' : 'Out of coins? Back to 1000' }}
+    </button>
     <button type="button" class="min-h-11 font-bold underline" @click="skipDay">
       {{ skipped ? 'It\'s a new day! Skip another?' : 'Split the G: skip to tomorrow' }}
     </button>

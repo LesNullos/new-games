@@ -17,6 +17,8 @@ export interface Trade {
   closedAt?: number
   closedPrice?: number
   won?: number
+  /** Closes by itself at this return, in percent. */
+  target?: number
   /** Closed early by the market itself: see `isOver`. */
   forced?: boolean
 }
@@ -41,6 +43,7 @@ export interface MarketState {
 export interface MarketApi {
   state(): Promise<MarketState>
   /** One trade at a time, while the market is open. */
-  open(side: Side, amount: number): Promise<MarketState>
+  /** `target` is one of `TARGETS`, to close by itself at that return. */
+  open(side: Side, amount: number, target?: number): Promise<MarketState>
   close(id: number): Promise<MarketState>
 }

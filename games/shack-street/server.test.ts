@@ -72,6 +72,20 @@ test('a short ends the moment it hits the limit, even if nobody was watching', (
   expect(settle(day, at(TICKS) + DAY_MS)).toMatchObject([{ closedAt: 20, forced: true, won: worthOf('down', 100, 100, 160) }])
 })
 
+test('a target closes the trade the moment it is reached', () => {
+  const day = newDay()
+  day.prices.fill(100)
+  day.prices[8] = 125
+  day.prices[9] = 130
+  open(day, 'a', 'A', 'up', 100, at(3), 25)
+  open(day, 'b', 'B', 'up', 100, at(3), 50)
+  expect(settle(day, at(20))).toMatchObject([{ playerId: 'a', closedAt: 9, won: 126 }])
+  expect(day.trades[0]!.forced).toBeUndefined()
+  expect(() => open(day, 'c', 'C', 'up', 100, at(20), 7)).toThrow('Pick')
+  open(day, 'c', 'C', 'up', 100, at(20), null)
+  expect(day.trades.at(-1)!.target).toBeUndefined()
+})
+
 test('nobody sees the future or player ids', () => {
   const day = newDay()
   open(day, 'secret-id', 'A', 'up', 100, at(4))

@@ -22,6 +22,9 @@ export const NEWS_UP = 0.3
  */
 export const SHORT_LIMIT = 1.5
 
+/** Returns where a trade can close by itself, in percent. */
+export const TARGETS = [10, 25, 50]
+
 /** What a trade is worth, compared to what was put in. A short gains what the price loses. */
 export const valueOf = (side: Side, opened: number, price: number) => (side === 'up' ? price / opened : 2 - price / opened)
 

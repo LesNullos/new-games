@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useClub } from '../shared/club'
+import BetPicker from '../shared/BetPicker.vue'
 import { vPop } from '../shared/fx'
+import GameError from '../shared/GameError.vue'
+import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import type { CrashApi, CrashState } from './game'
-import { BETS, climbAt, MAX, multiplierAt, timeTo } from './rules'
+import { game, type CrashApi, type CrashState } from './game'
+import { AUTOS, BETS, CHEER_MS, CHEERS, climbAt, MAX, multiplierAt, timeTo } from './rules'
 import { createScene } from './scene'
 
+const HOW_TO = [
+  'Bet before takeoff. Everyone rides the same flight.',
+  'The higher Peep flies, the more your bet is worth.',
+  'Cash out before he falls, or lose your bet. Auto does it for you.',
+]
 const props = defineProps<{ api: CrashApi; /** A square picture of Peep. */ peep?: string }>()
 /** For the site's own haptics. */
 const emit = defineEmits<{ feel: [kind: 'light' | 'success' | 'error'] }>()
@@ -25,6 +34,8 @@ const CALLS: Record<number, string> = {
 const data = ref<CrashState>()
 const phase = ref<'loading' | 'betting' | 'flying' | 'crashed'>('loading')
 const amount = ref(BETS[0]!)
+/** Cash out by itself at this height, or 0 for never. */
+const auto = ref(0)
 /** The big number: the same on every phone. */
 const shown = ref(1)
 const seconds = ref(0)
@@ -35,12 +46,14 @@ const busy = ref(false)
 const queued = ref(0)
 /** Ignores taps for a moment, so a frantic "Cash out" can't place the next bet. */
 const resting = ref(false)
-const streak = ref(0)
+/** Emojis on their way up. */
+const floats = ref<{ key: number; emoji: string; name: string; left: number }[]>([])
 const callout = ref<{ key: number; text: string }>()
 const error = ref('')
 const canvas = ref<HTMLCanvasElement>()
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const club = useClub()
 const scene = createScene(calm)
 const sound = createSound()
 
@@ -59,6 +72,9 @@ let lastSecond = 0
 let restTimer = 0
 let callTimer = 0
 let calls = 0
+let floated = 0
+let cheeredAt = -Infinity
+let lastCheer: number | undefined
 let last = 0
 let frame = 0
 let timer = 0
@@ -84,6 +100,37 @@ function shout(text: string) {
   callTimer = window.setTimeout(() => (callout.value = undefined), 1300)
 }
 
+function float(emoji: string, name: string) {
+  floats.value = [...floats.value, { key: ++floated, emoji, name, left: 8 + Math.random() * 55 }].slice(-12)
+}
+/** Sends an emoji up the sky, then takes it away. */
+const vFloat = {
+  mounted(el: HTMLElement, { value }: { value: number }) {
+    const up = calm ? 0 : -el.parentElement!.clientHeight * 0.6
+    const flight = el.animate(
+      [
+        { transform: `scale(${calm ? 1 : 0.4})`, opacity: 0 },
+        { transform: `translateY(${up * 0.15}px) scale(1.15)`, opacity: 1, offset: 0.12 },
+        { transform: `translateY(${up * 0.75}px)`, opacity: 1, offset: 0.75 },
+        { transform: `translateY(${up}px)`, opacity: 0 },
+      ],
+      { duration: 2400, easing: 'linear', fill: 'both' },
+    )
+    flight.onfinish = () => (floats.value = floats.value.filter((f) => f.key !== value))
+  },
+}
+function cheer(emoji: string) {
+  const now = performance.now()
+  // A little longer than the server's wait, so what you see is what they see
+  if (now - cheeredAt < CHEER_MS + 100) return
+  cheeredAt = now
+  sound.unlock()
+  sound.tone(520, 900, 0.08, 0.06)
+  emit('feel', 'light')
+  float(emoji, 'You')
+  void props.api.cheer(emoji).catch(() => {})
+}
+
 function rest() {
   resting.value = true
   clearTimeout(restTimer)
@@ -103,6 +150,12 @@ function receive(state: CrashState, sent: number) {
     if (!before || Math.abs(target - ahead) > 1000) ahead = target
   }
   data.value = state
+  for (const { id, emoji, name, mine: own } of state.cheers) {
+    if (lastCheer === undefined || own || id <= lastCheer) continue
+    float(emoji, name)
+    sound.tone(420, 700, 0.06, 0.03)
+  }
+  lastCheer = Math.max(lastCheer ?? 0, ...state.cheers.map((x) => x.id))
 
   const fresh = before?.round !== state.round
   if (fresh) {
@@ -136,7 +189,6 @@ function receive(state: CrashState, sent: number) {
         }
         emit('feel', 'light')
       } else if (mine.value) {
-        streak.value = 0
         emit('feel', 'error')
       }
     }
@@ -144,13 +196,12 @@ function receive(state: CrashState, sent: number) {
   if (mine.value?.cashedAt !== undefined && wonRound !== state.round) {
     wonRound = state.round
     wonAt = got
-    streak.value++
-    if (streak.value > 1) shout(`${streak.value} wins in a row!`)
     rest()
     pulse.value = 1
     scene.win()
     sound.win(mine.value.cashedAt >= 5)
     emit('feel', 'success')
+    void club?.refresh()
   }
 }
 
@@ -185,14 +236,19 @@ async function act(call: (round: number) => Promise<CrashState>) {
     error.value = (e as Error).message
   } finally {
     busy.value = false
+    void club?.refresh()
   }
 }
 function placeBet() {
   if (resting.value) return
+  if (!queued.value) {
+    error.value = club?.refuse(amount.value) ?? ''
+    if (error.value) return emit('feel', 'error')
+  }
   sound.unlock()
   if (phase.value === 'betting') {
     const coins = amount.value
-    void act((round) => props.api.bet(round, coins))
+    void act((round) => props.api.bet(round, coins, auto.value || undefined))
   } else {
     queued.value = queued.value ? 0 : amount.value
     sound.tone(330, queued.value ? 620 : 220, 0.1)
@@ -222,7 +278,7 @@ function advance(now: number, dt: number) {
     if (queued.value && !mine.value && !busy.value) {
       const coins = queued.value
       queued.value = 0
-      void act((round) => props.api.bet(round, coins))
+      void act((round) => props.api.bet(round, coins, auto.value || undefined))
     }
     shown.value = 1
     climb = 0
@@ -286,9 +342,7 @@ function draw(now: number) {
 }
 
 function poll() {
-  const d = data.value
   const waited = performance.now() - lastLoad
-  if (d?.nextAt !== undefined && performance.now() + ahead < d.nextAt) return
   if (waited >= (phase.value === 'flying' ? 240 : phase.value === 'crashed' ? 400 : 1000)) void load()
 }
 
@@ -322,13 +376,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] [&_button]:cursor-pointer pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <GameHeader :sound="sound">
+    <GameHeader :sound="sound" :game="game" :how-to="HOW_TO">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Nullo Crash</h1></slot>
     </GameHeader>
+    <ClubSide keys="Space to bet and to cash out" />
 
-    <ul class="flex h-13 shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-2" aria-label="Who's in">
+    <ul class="flex h-13 shrink-0 lg:col-start-2 lg:row-start-2 items-center gap-1.5 overflow-x-auto px-2 pb-2" aria-label="Who's in">
       <li v-if="!data?.players.length" class="w-full text-center text-sm font-bold text-black/60">Nobody's in yet</li>
       <li
         v-for="(player, i) in data?.players"
@@ -341,7 +396,7 @@ onBeforeUnmount(() => {
       </li>
     </ul>
 
-    <div class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black">
+    <div class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black lg:col-start-1 lg:row-span-full lg:row-start-1 lg:border-y-0 lg:border-r-[3px]">
       <canvas ref="canvas" class="absolute inset-0 block h-full w-full" role="img" aria-label="Peep flying"></canvas>
       <div class="pointer-events-none absolute inset-x-0 top-6 text-center">
         <template v-if="phase === 'betting'">
@@ -351,7 +406,7 @@ onBeforeUnmount(() => {
         <span
           v-else-if="phase !== 'loading'"
           data-multiplier
-          class="inline-block min-w-40 rounded-2xl border-[3px] border-black px-4 pt-1 font-tusker-7600 text-5xl tabular-nums shadow-cartoon transition-colors duration-300 will-change-transform"
+          class="inline-block min-w-40 rounded-2xl border-[3px] border-black px-4 pt-1 font-tusker-7600 text-5xl lg:text-7xl tabular-nums shadow-cartoon transition-colors duration-300 will-change-transform"
           :class="badge"
           :style="{ transform: `scale(${size})` }"
           >{{ shown.toFixed(2) }}x</span
@@ -366,6 +421,24 @@ onBeforeUnmount(() => {
           <span v-pop="callout.key" class="inline-block rounded-2xl border-[3px] border-black bg-yellowy px-4 pt-1 font-tusker-7600 text-3xl uppercase shadow-cartoon">{{ callout.text }}</span>
         </p>
       </div>
+      <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <span v-for="f in floats" :key="f.key" v-float="f.key" class="absolute bottom-10 flex flex-col items-center" :style="{ left: `${f.left}%` }">
+          <span class="text-4xl leading-none">{{ f.emoji }}</span>
+          <span class="rounded-full border-2 border-black bg-white px-1.5 text-xs font-black">{{ f.name }}</span>
+        </span>
+      </div>
+      <div v-if="phase !== 'loading'" class="absolute right-2 bottom-2 flex flex-col gap-1" role="group" aria-label="React to the flight">
+        <button
+          v-for="emoji in CHEERS"
+          :key="emoji"
+          type="button"
+          class="size-11 rounded-full border-[3px] border-black bg-white text-xl leading-none active:scale-90"
+          :aria-label="`React ${emoji}`"
+          @click="cheer(emoji)"
+        >
+          {{ emoji }}
+        </button>
+      </div>
       <ol class="pointer-events-none absolute bottom-3 left-2 flex gap-1" aria-label="Last rounds">
         <li
           v-for="(fall, i) in data?.history.slice(0, 4)"
@@ -378,8 +451,8 @@ onBeforeUnmount(() => {
       </ol>
     </div>
 
-    <div class="mx-auto flex h-56 w-full max-w-sm shrink-0 flex-col justify-center gap-2 px-4 py-3 text-center">
-      <p v-if="error" role="alert" class="font-bold text-red-700">{{ error }}</p>
+    <div class="relative mx-auto flex h-56 w-full max-w-sm lg:col-start-2 lg:row-start-4 shrink-0 flex-col justify-center gap-2 px-4 py-3 text-center">
+      <GameError :text="error" />
       <button
         v-if="riding"
         type="button"
@@ -387,14 +460,15 @@ onBeforeUnmount(() => {
         :class="shown >= 10 ? 'bg-pinky' : shown >= 5 ? 'bg-orangey' : shown >= 2 ? 'bg-yellowy' : 'bg-greeny'"
         :disabled="busy"
         @pointerdown.prevent="cashOut"
-        @click="cashOut"
+        data-key="Space"
+          @click="cashOut"
       >
-        <span class="block text-2xl">{{ busy ? 'Cashing out…' : 'Cash out' }}</span>
+        <span class="block text-2xl">{{ busy ? 'Cashing out…' : mine!.auto ? `Cash out (auto ${mine!.auto}x)` : 'Cash out' }}</span>
         <span v-pop="Math.floor(shown)" class="block text-6xl tabular-nums">{{ Math.floor(mine!.bet * shown + 1e-9) }}</span>
       </button>
       <template v-else-if="mine && phase === 'betting'">
         <p v-pop="mine.bet" class="font-tusker-7600 text-4xl uppercase">You're in for {{ mine.bet }}!</p>
-        <p class="font-bold">Hold on tight.</p>
+        <p class="font-bold">{{ mine.auto ? `Cashing out by itself at ${mine.auto}x.` : 'Hold on tight.' }}</p>
       </template>
       <template v-else-if="phase !== 'loading'">
         <template v-if="mine?.cashedAt !== undefined">
@@ -406,28 +480,27 @@ onBeforeUnmount(() => {
         </template>
         <p v-else-if="mine" class="font-tusker-7600 text-3xl uppercase">You lost {{ mine.bet }}</p>
         <p v-else class="font-bold">{{ phase === 'betting' ? 'Get in before takeoff!' : 'Get in on the next flight!' }}</p>
-        <div class="grid grid-cols-4 gap-2" role="group" aria-label="Your bet">
-          <button
-            v-for="coins in BETS"
-            :key="coins"
-            type="button"
-            class="min-h-11 rounded-xl border-[3px] border-black font-black"
-            :class="amount === coins ? 'bg-black text-white' : 'bg-white'"
-            :aria-pressed="amount === coins"
-            :disabled="busy || resting"
-            @click="pickAmount(coins)"
-          >
-            {{ coins }}
-          </button>
-        </div>
+        <BetPicker
+          v-model:auto="auto"
+          :model-value="amount"
+          :bets="BETS"
+          :disabled="busy || resting"
+          :autos="AUTOS"
+          :auto-text="(x) => `${x}x`"
+          auto-label="Cash out by itself at"
+          @update:model-value="pickAmount"
+          @update:auto="emit('feel', 'light')"
+        />
         <button
           type="button"
-          class="w-full rounded-2xl border-[3px] border-black px-4 py-2.5 text-lg font-black shadow-cartoon active:translate-y-0.5 disabled:opacity-50"
+          class="h-20 w-full shrink-0 rounded-2xl border-[3px] border-black shadow-cartoon active:translate-y-0.5 disabled:opacity-50"
           :class="queued ? 'bg-greeny' : 'bg-yellowy'"
           :disabled="busy || resting"
+          data-key="Space"
           @click="placeBet"
         >
-          {{ queued ? `In for ${queued} next! Tap to cancel` : phase === 'betting' ? `Bet ${amount} now` : `Bet ${amount} on the next flight` }}
+          <span class="block font-tusker-7600 text-4xl leading-none uppercase">{{ queued ? `In for ${queued}` : `Bet ${amount}` }}</span>
+          <span class="text-xs font-bold">{{ queued ? 'Next flight. Tap to cancel' : phase === 'betting' ? 'On this flight' : 'On the next flight' }}</span>
         </button>
       </template>
       <p v-else-if="!error" class="font-bold">Loading…</p>

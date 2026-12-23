@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useClub } from '../shared/club'
+import BetPicker from '../shared/BetPicker.vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { shake, vPop } from '../shared/fx'
+import GameError from '../shared/GameError.vue'
+import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import type { MarketApi, MarketState, Trade } from './game'
+import { game, type MarketApi, type MarketState, type Trade } from './game'
 import { headline } from './news'
-import { BETS, FEE, OPEN_MS, RUSH_TICKS, SHORT_LIMIT, START_PRICE, stockOf, TICK_MS, TICKS, valueOf, worthOf, type Side } from './rules'
+import { BETS, FEE, OPEN_MS, RUSH_TICKS, SHORT_LIMIT, START_PRICE, stockOf, TARGETS, TICK_MS, TICKS, valueOf, worthOf, type Side } from './rules'
 import { createScene } from './scene'
 
+const HOW_TO = [
+  'Buy if you think the price goes up. Short if you think it goes down.',
+  'Get out while your return is green. It costs 3%.',
+  'Rush hour is twice as wild, then the bell closes everything.',
+]
 const props = defineProps<{ api: MarketApi }>()
 /** For the site's own haptics. */
 const emit = defineEmits<{ feel: [kind: 'light' | 'success' | 'error'] }>()
@@ -24,6 +33,8 @@ const MILESTONES = [
 
 const data = ref<MarketState>()
 const amount = ref(BETS[0]!)
+/** Close by itself at this return, or 0 for never. */
+const goal = ref(0)
 const price = ref(START_PRICE)
 const phase = ref<'loading' | 'open' | 'closed'>('loading')
 const rush = ref(false)
@@ -44,6 +55,7 @@ const box = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const confetti = ref<InstanceType<typeof ConfettiLayer>>()
 
+const club = useClub()
 const scene = createScene()
 const sound = createSound()
 
@@ -118,6 +130,7 @@ function rest() {
 
 function closed(trade: Trade) {
   const profit = trade.won! - trade.amount
+  void club?.refresh()
   rest()
   sound.hush()
   if (profit > 0) {
@@ -244,11 +257,14 @@ async function act(call: () => Promise<MarketState>) {
     if (holding.value?.id === before?.id) error.value = (e as Error).message
   } finally {
     busy.value = false
+    void club?.refresh()
   }
 }
 
 async function open(side: Side) {
-  await act(() => props.api.open(side, amount.value))
+  error.value = club?.refuse(amount.value) ?? ''
+  if (error.value) return emit('feel', 'error')
+  await act(() => props.api.open(side, amount.value, goal.value || undefined))
   if (!holding.value) return
   rest()
   if (side === 'up') sound.tone(300, 900, 0.18, 0.14)
@@ -374,13 +390,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] [&_button]:cursor-pointer pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <GameHeader :sound="sound">
+    <GameHeader :sound="sound" :game="game" :how-to="HOW_TO">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Shack Street</h1></slot>
     </GameHeader>
+    <ClubSide keys="↑ to buy, ↓ to short, Space to close" />
 
-    <ul class="flex h-13 shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-2" aria-label="Who's in">
+    <ul class="flex h-13 shrink-0 lg:col-start-2 lg:row-start-2 items-center gap-1.5 overflow-x-auto px-2 pb-2" aria-label="Who's in">
       <li v-if="!traders.length" class="w-full text-center text-sm font-bold text-black/60">Nobody's in yet</li>
       <li
         v-for="trade in traders"
@@ -393,7 +410,7 @@ onBeforeUnmount(() => {
       </li>
     </ul>
 
-    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black bg-[#12082f]">
+    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black lg:col-start-1 lg:row-span-full lg:row-start-1 lg:border-y-0 lg:border-r-[3px] bg-[#12082f]">
       <canvas ref="canvas" class="absolute inset-0 block h-full w-full" role="img" aria-label="Price chart"></canvas>
       <div v-if="data" class="pointer-events-none absolute inset-x-0 top-0">
         <div class="h-2 bg-black/50">
@@ -406,7 +423,7 @@ onBeforeUnmount(() => {
         <div class="flex items-start justify-between p-2">
           <p
             class="min-w-14 rounded-full border-[3px] border-black px-3 text-center text-lg font-black tabular-nums"
-            :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'bg-white'"
+            :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'invisible'"
             aria-label="Up or down so far"
           >
             {{ signed(tally) }}
@@ -436,7 +453,7 @@ onBeforeUnmount(() => {
           {{ news.text }}!
         </p>
       </div>
-      <p v-if="callout" :key="callout.key" class="pointer-events-none absolute inset-x-0 z-30 text-center" :class="phase === 'closed' ? 'bottom-3' : 'top-[42%]'" aria-live="polite">
+      <p v-if="callout" :key="callout.key" class="pointer-events-none absolute inset-x-0 z-30 text-center" :class="phase === 'closed' ? 'top-1/2' : 'top-[42%]'" aria-live="polite">
         <span v-pop="callout.key" class="inline-block font-tusker-7600 text-5xl text-yellowy uppercase [-webkit-text-stroke:10px_#000] [paint-order:stroke_fill]">{{ callout.text }}</span>
       </p>
       <p
@@ -448,11 +465,10 @@ onBeforeUnmount(() => {
         {{ rush ? `Rush hour! ${seconds}` : `Closes in ${seconds}` }}
       </p>
       <ConfettiLayer ref="confetti" />
-      <div v-if="phase === 'closed' && data" class="absolute inset-x-3 top-22 bottom-16 flex items-center justify-center">
-        <div class="max-h-full w-full max-w-xs overflow-hidden rounded-2xl border-[3px] border-black bg-white p-3 text-center shadow-cartoon">
+      <div v-if="phase === 'closed' && data" class="absolute inset-x-3 top-20 bottom-2 flex items-center justify-center">
+        <div class="max-h-full w-full max-w-xs overflow-hidden rounded-2xl border-[3px] border-black bg-white p-2 text-center shadow-cartoon">
           <h2 class="font-tusker-7600 text-2xl uppercase">Closing bell!</h2>
-          <p class="text-sm font-bold">{{ stock.ticker }} ended at {{ newest.toFixed(1) }}</p>
-          <ol class="mt-1 space-y-1">
+          <ol class="mt-1 space-y-0.5">
             <li
               v-for="row in ranking"
               :key="row.name"
@@ -468,8 +484,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mx-auto flex h-52 w-full max-w-sm shrink-0 flex-col justify-center gap-2 px-4 py-3 text-center">
-      <p v-if="error" role="alert" class="font-bold text-red-700">{{ error }}</p>
+    <div class="relative mx-auto flex h-52 w-full max-w-sm lg:col-start-2 lg:row-start-4 shrink-0 flex-col justify-center gap-2 px-4 py-3 text-center">
+      <GameError :text="error" />
       <button
         v-if="holding && phase === 'open'"
         type="button"
@@ -477,31 +493,28 @@ onBeforeUnmount(() => {
         :class="worth > holding.amount ? 'bg-greeny' : 'bg-reddy'"
         :disabled="busy || resting"
         @pointerdown.prevent="close"
-        @click="close"
+        data-key="Space"
+          @click="close"
       >
         <span class="block text-2xl">{{ busy ? 'Closing…' : holding.side === 'up' ? 'Sell for' : 'Close short for' }} {{ worth }}</span>
         <span class="block text-6xl tabular-nums" data-roi>{{ roi }}</span>
-        <span class="block text-xl tabular-nums">{{ signed(worth - holding.amount) }} on {{ holding.amount }}</span>
+        <span class="block text-xl tabular-nums">{{ signed(worth - holding.amount) }} on {{ holding.amount }}{{ holding.target ? ` · Auto +${holding.target}%` : '' }}</span>
       </button>
       <template v-else-if="data">
         <p v-if="phase === 'closed'" class="font-black">Opens in {{ seconds }}. Get in early?</p>
         <p v-else class="text-sm leading-tight font-bold">
           Up or down? Getting out costs {{ FEE * 100 }}%. Shorts end by themselves if the price climbs {{ Math.round((SHORT_LIMIT - 1) * 100) }}%.
         </p>
-        <div class="grid grid-cols-4 gap-2" role="group" aria-label="How much to put in">
-          <button
-            v-for="coins in BETS"
-            :key="coins"
-            type="button"
-            class="min-h-11 rounded-xl border-[3px] border-black font-black"
-            :class="amount === coins ? 'bg-black text-white' : 'bg-white'"
-            :aria-pressed="amount === coins"
-            :disabled="busy"
-            @click="amount = coins"
-          >
-            {{ coins }}
-          </button>
-        </div>
+        <BetPicker
+          v-model="amount"
+          v-model:auto="goal"
+          :bets="BETS"
+          :disabled="busy"
+          :autos="TARGETS"
+          :auto-text="(x) => `+${x}%`"
+          auto-label="Close by itself at"
+          @update:auto="emit('feel', 'light')"
+        />
         <div class="grid h-20 grid-cols-2 gap-2">
           <button
             v-for="way in [
@@ -514,6 +527,7 @@ onBeforeUnmount(() => {
             :class="[way.color, queued && queued !== way.side && 'opacity-40']"
             :aria-pressed="queued === way.side"
             :disabled="phase === 'open' && (busy || resting)"
+            :data-key="way.side === 'up' ? 'ArrowUp' : 'ArrowDown'"
             @click="phase === 'open' ? open(way.side) : queue(way.side)"
           >
             <span class="block font-tusker-7600 text-3xl leading-none uppercase">{{ way.name }} {{ way.side === 'up' ? '▲' : '▼' }}</span>

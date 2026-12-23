@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useClub, type Ticket } from '../shared/club'
+import BetPicker from '../shared/BetPicker.vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { isCalm, shake, vPop } from '../shared/fx'
+import GameError from '../shared/GameError.vue'
+import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import type { Drop, PlinkoApi } from './game'
+import { game, type Drop, type PlinkoApi } from './game'
 import { BETS, ROWS, SLOTS, slotOf } from './rules'
 import { createScene, layout, slotColor } from './scene'
 
+const HOW_TO = [
+  'Pick a bet and drop a ball.',
+  'Where it lands multiplies your bet. The edges pay 30x.',
+  'Drop up to 12 at once, or let Auto drop 25 for you.',
+]
 const props = defineProps<{ api: PlinkoApi }>()
 /** For the site's own haptics. */
 const emit = defineEmits<{ feel: [kind: 'light' | 'success' | 'error'] }>()
@@ -16,6 +25,7 @@ interface Ball {
   bet: number
   color: string
   drop?: Drop
+  ticket?: Ticket
   /** Which bounce it's on, and how far through it. */
   hop: number
   t: number
@@ -26,10 +36,14 @@ interface Ball {
 }
 
 const MAX_BALLS = 12
+const AUTO_DROPS = 25
+const AUTO_MS = 450
 const COLORS = ['#ffe927', '#ff9cdd', '#8fe8ff', '#7dffb0', '#ffa24b']
 
 const bet = ref(BETS[0]!)
 const inPlay = ref(0)
+/** Automatic drops left. */
+const auto = ref(0)
 /** Up or down since the page opened: bets come off at the drop, winnings go on at the landing. */
 const tally = ref(0)
 const big = ref<{ key: number; text: string }>()
@@ -40,6 +54,7 @@ const box = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const confetti = ref<InstanceType<typeof ConfettiLayer>>()
 
+const club = useClub()
 const scene = createScene(isCalm())
 const sound = createSound()
 let balls: Ball[] = []
@@ -49,12 +64,27 @@ let frame = 0
 let last = 0
 let dropped = 0
 let bigTimer = 0
+let nextAuto = 0
+
+function toggleAuto() {
+  auto.value = auto.value ? 0 : AUTO_DROPS
+  nextAuto = 0
+}
+
+/** Don't spend coins for someone who isn't looking. */
+function onHide() {
+  if (document.hidden) auto.value = 0
+}
 
 async function drop() {
   if (balls.length >= MAX_BALLS) return
   sound.unlock()
-  error.value = ''
-  const ball: Ball = { bet: bet.value, color: COLORS[dropped++ % COLORS.length]!, hop: 0, t: 0, x: 0, y: 0, squash: 0, trail: [] }
+  error.value = club?.refuse(bet.value) ?? ''
+  if (error.value) {
+    auto.value = 0
+    return emit('feel', 'error')
+  }
+  const ball: Ball = { bet: bet.value, ticket: club?.play(game.title, bet.value), color: COLORS[dropped++ % COLORS.length]!, hop: 0, t: 0, x: 0, y: 0, squash: 0, trail: [] }
   balls.push(ball)
   tally.value -= ball.bet
   inPlay.value = balls.length
@@ -67,7 +97,9 @@ async function drop() {
     ball.drop = await ask().catch(() => new Promise((done) => setTimeout(done, 400)).then(ask))
   } catch (e) {
     error.value = (e as Error).message
+    auto.value = 0
     tally.value += ball.bet
+    ball.ticket?.cancel()
     balls = balls.filter((b) => b !== ball)
     inPlay.value = balls.length
   }
@@ -79,6 +111,8 @@ function land(ball: Ball, x: number, y: number) {
   const won = ball.drop!.won
   const net = won - ball.bet
   tally.value += won
+  ball.ticket?.win(won)
+  ball.ticket?.done()
   scene.hitSlot(slot)
   recent.value = [{ key: ++landings, slot }, ...recent.value].slice(0, 6)
   floats.push({ x, y: y - 26, age: 0, won, up: net > 0 })
@@ -103,6 +137,11 @@ function draw(now: number) {
   frame = requestAnimationFrame(draw)
   const dt = Math.min(50, Math.max(0, now - last))
   last = now
+  if (auto.value && now >= nextAuto && balls.length < MAX_BALLS) {
+    nextAuto = now + AUTO_MS
+    auto.value--
+    void drop()
+  }
   const el = canvas.value
   const c = el?.getContext('2d')
   if (!el || !c) return
@@ -179,26 +218,32 @@ function draw(now: number) {
   c.globalAlpha = 1
 }
 
-onMounted(() => (frame = requestAnimationFrame(draw)))
+onMounted(() => {
+  frame = requestAnimationFrame(draw)
+  document.addEventListener('visibilitychange', onHide)
+})
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   clearTimeout(bigTimer)
+  document.removeEventListener('visibilitychange', onHide)
+  for (const ball of balls) ball.ticket?.leave()
   sound.close()
 })
 </script>
 
 <template>
   <div
-    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] [&_button]:cursor-pointer pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <GameHeader :sound="sound">
+    <GameHeader :sound="sound" :game="game" :how-to="HOW_TO">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Plinko</h1></slot>
     </GameHeader>
-    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black bg-[#160a3d]">
+    <ClubSide keys="Space to drop a ball" />
+    <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black lg:col-start-1 lg:row-span-full lg:row-start-1 lg:border-y-0 lg:border-r-[3px] bg-[#160a3d]">
       <canvas ref="canvas" class="absolute inset-0 block h-full w-full" role="img" aria-label="Plinko board"></canvas>
       <p
         class="absolute top-2 left-2 rounded-full border-[3px] border-black px-3 text-lg font-black tabular-nums"
-        :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'bg-white'"
+        :class="tally > 0 ? 'bg-greeny' : tally < 0 ? 'bg-reddy' : 'invisible'"
         aria-label="Up or down so far"
       >
         {{ tally > 0 ? `+${tally}` : tally }}
@@ -226,29 +271,30 @@ onBeforeUnmount(() => {
       <ConfettiLayer ref="confetti" />
     </div>
 
-    <div class="mx-auto flex w-full max-w-sm shrink-0 flex-col gap-3 p-4 text-center">
-      <p v-if="error" role="alert" class="font-bold text-red-700">{{ error }}</p>
-      <div class="grid grid-cols-4 gap-2" role="group" aria-label="Your bet">
+    <div class="relative mx-auto flex w-full max-w-sm lg:col-start-2 lg:row-start-4 shrink-0 flex-col gap-3 p-4 text-center">
+      <GameError :text="error" />
+      <BetPicker v-model="bet" :bets="BETS" />
+      <div class="flex h-20 gap-2">
         <button
-          v-for="coins in BETS"
-          :key="coins"
           type="button"
-          class="min-h-11 rounded-xl border-[3px] border-black font-black"
-          :class="bet === coins ? 'bg-black text-white' : 'bg-white'"
-          :aria-pressed="bet === coins"
-          @click="bet = coins"
+          class="w-18 shrink-0 rounded-2xl border-[3px] border-black leading-tight font-black shadow-cartoon active:translate-y-0.5"
+          :class="auto ? 'bg-reddy' : 'bg-white'"
+          :aria-pressed="auto > 0"
+          @click="toggleAuto"
         >
-          {{ coins }}
+          <template v-if="auto"><span class="block text-2xl tabular-nums">{{ auto }}</span><span class="text-xs">Stop auto</span></template>
+          <template v-else>Auto<span class="block text-xs">{{ AUTO_DROPS }} drops</span></template>
+        </button>
+        <button
+          type="button"
+          class="h-20 min-w-0 flex-1 rounded-2xl border-[3px] border-black bg-yellowy font-tusker-7600 text-4xl uppercase shadow-cartoon active:translate-y-0.5 disabled:opacity-50"
+          :disabled="inPlay >= MAX_BALLS"
+          data-key="Space"
+          @click="drop"
+        >
+          Drop {{ bet }}
         </button>
       </div>
-      <button
-        type="button"
-        class="h-20 w-full rounded-2xl border-[3px] border-black bg-yellowy font-tusker-7600 text-4xl uppercase shadow-cartoon active:translate-y-0.5 disabled:opacity-50"
-        :disabled="inPlay >= MAX_BALLS"
-        @click="drop"
-      >
-        Drop {{ bet }}
-      </button>
     </div>
   </div>
 </template>

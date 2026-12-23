@@ -1,6 +1,6 @@
 // Server only: it knows the whole day's prices before they happen.
 import type { MarketState, Trade } from './game'
-import { BETS, DAY_MS, isOver, NEWS_UP, OPEN_MS, RUSH_TICKS, START_PRICE, TICK_MS, TICKS, worthOf, type Side } from './rules'
+import { BETS, DAY_MS, isOver, NEWS_UP, OPEN_MS, RUSH_TICKS, START_PRICE, TARGETS, TICK_MS, TICKS, worthOf, type Side } from './rules'
 
 type Random = () => number
 
@@ -39,15 +39,18 @@ function finish(day: Day, trade: SavedTrade, tick: number) {
   trade.won = worthOf(trade.side, trade.amount, trade.price, trade.closedPrice)
 }
 
-/** Closes lost trades, and everything at the bell. Returns the trades it closed, which must be paid. */
+/** Closes lost trades, those that reached their target, and everything at the bell. Returns the trades it closed, which must be paid. */
 export function settle(day: Day, now: number): SavedTrade[] {
   const until = tickAt(day, now)
   return day.trades.filter((trade) => {
     if (trade.closedAt !== undefined) return false
     for (let tick = trade.openedAt + 1; tick <= until; tick++) {
-      if (!isOver(trade.side, trade.amount, trade.price, day.prices[tick]!)) continue
+      const price = day.prices[tick]!
+      const lost = isOver(trade.side, trade.amount, trade.price, price)
+      const goal = trade.target && worthOf(trade.side, trade.amount, trade.price, price) >= trade.amount * (1 + trade.target / 100)
+      if (!lost && !goal) continue
       finish(day, trade, tick)
-      trade.forced = true
+      if (lost) trade.forced = true
       return true
     }
     if (until < TICKS) return false
@@ -57,14 +60,16 @@ export function settle(day: Day, now: number): SavedTrade[] {
 }
 
 /** Call `settle` first. */
-export function open(day: Day, playerId: string, name: string, side: Side, amount: number, now: number) {
+export function open(day: Day, playerId: string, name: string, side: Side, amount: number, now: number, target?: number | null) {
   if (!BETS.includes(amount)) throw new Error('Pick one of the amounts.')
   if (side !== 'up' && side !== 'down') throw new Error('Pick up or down.')
+  // No target arrives as null when it's sent as JSON
+  if (target != null && !TARGETS.includes(target)) throw new Error('Pick one of the targets.')
   if (!isOpen(day, now)) throw new Error('The market is closed.')
   if (day.trades.some((t) => t.playerId === playerId && t.closedAt === undefined)) throw new Error('Close your trade first.')
   const tick = tickAt(day, now)
   const id = day.day * 10_000 + day.trades.length
-  day.trades.push({ id, playerId, name, side, amount, price: day.prices[tick]!, openedAt: tick })
+  day.trades.push({ id, playerId, name, side, amount, target: target ?? undefined, price: day.prices[tick]!, openedAt: tick })
 }
 
 /** Call `settle` first. Returns the trade, with what to pay in `won`. */
@@ -77,7 +82,11 @@ export function close(day: Day, playerId: string, id: number, now: number): Save
 
 /** What a player may see: never the prices to come. */
 export function view(day: Day, before: Day | undefined, playerId: string, now: number): MarketState {
-  const show = ({ playerId: id, ...trade }: SavedTrade): Trade => ({ ...trade, mine: id === playerId })
+  const show = ({ playerId: id, ...trade }: SavedTrade): Trade => ({
+    ...trade,
+    target: id === playerId ? trade.target : undefined,
+    mine: id === playerId,
+  })
   const openAt = day.day * DAY_MS
   return {
     serverNow: now,

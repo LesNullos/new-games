@@ -47,7 +47,7 @@ export const FREE_SPINS = 6
 export const MORE_HATS = 3
 
 /** Prizes, times the bet. */
-export const JACKPOTS = { mini: 20, minor: 50, major: 600, grand: 5000 }
+export const JACKPOTS = { mini: 20, minor: 50, major: 200, grand: 500 }
 export type Jackpot = keyof typeof JACKPOTS
 export type Prize = number | Jackpot
 
@@ -99,14 +99,14 @@ export const FLOORS: { prize: Prize | FeatureKind; weight: number }[] = [
   { prize: 'mansions', weight: 450 },
   { prize: 'home', weight: 700 },
   { prize: 'touchUp', weight: 980 },
-  { prize: 250, weight: 9 },
-  { prize: 350, weight: 5 },
-  { prize: 500, weight: 3 },
-  { prize: 'major', weight: 1.5 },
-  { prize: 750, weight: 0.7 },
-  { prize: 1500, weight: 0.4 },
-  { prize: 4000, weight: 0.2 },
-  { prize: 'grand', weight: 0.2 },
+  { prize: 100, weight: 28 },
+  { prize: 125, weight: 14 },
+  { prize: 150, weight: 8 },
+  { prize: 'major', weight: 5 },
+  { prize: 250, weight: 3 },
+  { prize: 300, weight: 2 },
+  { prize: 400, weight: 1.5 },
+  { prize: 'grand', weight: 1.5 },
 ]
 
 export const isFeature = (prize: Prize | FeatureKind): prize is FeatureKind => typeof prize === 'string' && !(prize in JACKPOTS)

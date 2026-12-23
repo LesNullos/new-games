@@ -122,7 +122,7 @@ export function drawReels(c: C, w: number, h: number, ratio: number, time: numbe
   const { rows, turned, symbolAt, spinning, landedFor, tense, wins, hot, frames, builtFor, thrown, throwing, sign } = view
   const busy = spinning.some(Boolean)
   sky(c, w, h, time, busy ? 1 : 0)
-  const cell = Math.min((w - 34) / 5, (h - (view.hud ? 164 : 138)) / rows, 92)
+  const cell = Math.min((w - 34) / 5, (h - (view.hud ? 164 : 138)) / rows, 132)
   const width = cell * 5
   const height = cell * rows
   const left = (w - width) / 2
@@ -250,7 +250,7 @@ export function prizeText(prize: Prize | FeatureKind, bet: number) {
 
 function floorColor(prize: Prize | FeatureKind) {
   if (typeof prize !== 'number') return isFeature(prize) ? '#5fd0b4' : prize === 'grand' ? '#ff6161' : '#ff9cdd'
-  return prize >= 750 ? '#ffc233' : prize >= 250 ? '#70acfe' : '#fff1cf'
+  return prize >= 250 ? '#ffc233' : prize >= 100 ? '#70acfe' : '#fff1cf'
 }
 
 /** `at` is the floor the wolf has reached, from 0. `done` lights up the one it stopped at. */
@@ -324,7 +324,7 @@ export function drawHouses(c: C, w: number, h: number, ratio: number, time: numb
   const blowing = [...opened.values()].some((o) => o.for < 350)
   sky(c, w, h, time, blowing ? 2 : 0)
   const rows = levels.length / 5
-  const cell = Math.min((w - 20) / 5, (h - 106) / rows, 104)
+  const cell = Math.min((w - 20) / 5, (h - 106) / rows, 132)
   const left = (w - cell * 5) / 2
   const spare = h - 96 - cell * rows
   const top = 92 + Math.min(spare * 0.2, 40)

@@ -2,15 +2,29 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { isCalm, shake, vPop } from '../shared/fx'
+import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import type { DayView, SplitTheGApi } from './game'
+import { game, type DayView, type SplitTheGApi } from './game'
 import { drawScene, HEIGHT, TARGET_Y, WIDTH } from './scene'
 import { createPour, FALL_MS, FULL, landedAt, TARGET, type Pour } from './sim'
 
+const HOW_TO = [
+  'Tap to start the pour, and tap again to stop.',
+  'Stop early: the beer still falling lands too.',
+  'Closest to the middle of the G wins. You get one pour a day.',
+]
 const props = defineProps<{ api: SplitTheGApi }>()
 /** For the site's own sounds and haptics. */
 const emit = defineEmits<{ feel: [kind: 'light' | 'success' | 'error'] }>()
+
+/** Scrolls the list to your own line when it opens. */
+const vFind = {
+  mounted(el: HTMLElement, { value }: { value: boolean }) {
+    const list = el.parentElement!
+    if (value) list.scrollTop = el.offsetTop - list.offsetTop - list.clientHeight / 2
+  },
+}
 
 type State = 'loading' | 'ready' | 'starting' | 'waiting' | 'pouring' | 'saving' | 'unsaved' | 'done'
 const state = ref<State>('loading')
@@ -299,14 +313,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-bluey">
-    <GameHeader :sound="sound">
+  <div class="flex h-svh touch-manipulation lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] [&_button]:cursor-pointer pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-bluey">
+    <GameHeader :sound="sound" :game="game" :how-to="HOW_TO" :quiet="state !== 'ready' && !(state === 'done' && settled)">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Split the G</h1></slot>
     </GameHeader>
+    <ClubSide keys="Space to pour and to stop" />
 
     <div
       ref="stage"
-      class="relative min-h-0 flex-1 touch-none overflow-hidden select-none"
+      class="relative min-h-0 flex-1 touch-none overflow-hidden select-none lg:col-start-1 lg:row-span-full lg:row-start-1 lg:border-y-0 lg:border-r-[3px] lg:border-black"
+      :data-key="['waiting', 'pouring'].includes(state) ? 'Space' : undefined"
       @pointerdown.prevent="press()"
     >
       <canvas
@@ -324,7 +340,7 @@ onBeforeUnmount(() => {
       <ConfettiLayer ref="confetti" />
     </div>
 
-    <div class="flex h-60 shrink-0 items-center justify-center border-t-[3px] border-black bg-white px-4 py-3 text-center">
+    <div class="flex h-60 shrink-0 items-center lg:col-start-2 lg:row-start-4 lg:border-t-0 justify-center border-t-[3px] border-black bg-white px-4 py-3 text-center">
       <div class="w-full max-w-sm" aria-live="polite">
         <template v-if="state === 'done' && result && !settled">
           <p class="font-tusker-7600 text-6xl tabular-nums">{{ counted.toFixed(2) }}%</p>
@@ -340,6 +356,7 @@ onBeforeUnmount(() => {
               v-for="(entry, i) in today!.board"
               :key="i"
               class="flex items-center gap-2 border-t border-black/10 px-3 py-1 text-sm font-bold first:border-t-0"
+              v-find="entry.mine"
               :class="entry.mine && 'bg-yellowy'"
             >
               <span class="w-5 font-tusker-7600 text-lg leading-none">{{ i + 1 }}</span>
@@ -370,8 +387,9 @@ onBeforeUnmount(() => {
         <button
           v-if="state === 'ready' || state === 'starting'"
           type="button"
-          class="mt-3 w-full rounded-2xl border-[3px] border-black bg-yellowy px-4 py-2.5 text-lg font-black shadow-cartoon active:translate-y-0.5 disabled:opacity-60"
+          class="mt-3 h-16 w-full rounded-2xl border-[3px] border-black bg-yellowy font-tusker-7600 text-3xl uppercase shadow-cartoon active:translate-y-0.5 disabled:opacity-60"
           :disabled="state === 'starting'"
+          data-key="Space"
           @click="takePour"
         >
           Pour today's pint

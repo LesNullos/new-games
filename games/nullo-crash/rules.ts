@@ -1,6 +1,11 @@
 // Shared by the page and the server.
 
-export const BETS = [5, 10, 25, 50]
+export const BETS = [10, 20, 50, 100]
+/** Heights where a bet can cash out by itself. */
+export const AUTOS = [1.5, 2, 3, 5, 10]
+/** What friends can throw at the flight, and how long to wait between two. */
+export const CHEERS = ['🔥', '😱', '🐔']
+export const CHEER_MS = 400
 /** The top: everyone still in is cashed out here and the round ends. */
 export const MAX = 50
 /** Time to bet before each flight. */

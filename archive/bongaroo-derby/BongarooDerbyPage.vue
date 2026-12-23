@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-svh touch-manipulation flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-white">
-    <GameHeader :sound="sound">
+    <GameHeader :sound="sound" :game="{ id: 'bongaroo-derby', title: 'Bongaroo Derby' }" :how-to="['Pick a kangaroo and bet before the race.', 'If yours wins, you get the odds times your bet.']">
       <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Bongaroo Derby</h1></slot>
     </GameHeader>
     <p

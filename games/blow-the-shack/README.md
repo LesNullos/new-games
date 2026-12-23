@@ -24,6 +24,5 @@ The coins are settled before the reels stop, bonus included, so closing the app 
 About 96% of the bets comes back: half from the reels, the rest from a bonus about once every 41 spins. Bought bonuses give
 back 94 to 96%.
 
-**The grand prize is 5000 times the bet, so 500,000 coins on a bet of 100.** It's about 1 in 5 million spins, but lower
-`JACKPOTS` and the top `FLOORS` in `rules.ts` if that would break the coin economy. After changing any number, run the tests:
-`odds.ts` works out the return.
+The grand prize is 500 times the bet, about 1 in 750,000 spins. To change the prizes, edit `JACKPOTS` and `FLOORS` in
+`rules.ts`, then run the tests: `odds.ts` works out the return.

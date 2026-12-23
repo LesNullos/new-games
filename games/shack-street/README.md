@@ -16,7 +16,7 @@ the most. Prototype: no real coins yet.
      before, and save a new one with `drawPrices(random)`. Use a secure random source.
    - `settle` the current day too, and pay what it returns.
 
-   Then `open(side, amount)` takes the coins and calls `open`, and `close(id)` calls `close` and pays the trade's `won`. All
+   Then `open(side, amount, target)` takes the coins and calls `open`, and `close(id)` calls `close` and pays the trade's `won`. All
    three calls return `view(day, before, playerId, now)`.
 4. If nobody is on the page, a day only settles when someone next opens it. To pay people sooner, also run step 3's start
    every minute on a schedule.

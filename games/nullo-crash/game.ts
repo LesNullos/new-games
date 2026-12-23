@@ -4,9 +4,20 @@ export interface CrashPlayer {
   name: string
   bet: number
   mine: boolean
+  /** Cashes out by itself at this height. */
+  auto?: number
   /** Set once they're out safely. */
   cashedAt?: number
   won?: number
+}
+
+/** An emoji someone threw at the flight. */
+export interface Cheer {
+  /** Always higher than the ones before. */
+  id: number
+  name: string
+  emoji: string
+  mine: boolean
 }
 
 /** One round, the same for everyone on the site. */
@@ -23,11 +34,16 @@ export interface CrashState {
   nextAt?: number
   /** Where he fell in the last rounds, newest first. */
   history: number[]
+  /** The ones from the last few seconds. */
+  cheers: Cheer[]
 }
 
 /** What the page needs from the server. Throw an Error with a readable message to refuse. */
 export interface CrashApi {
   state(): Promise<CrashState>
-  bet(round: number, amount: number): Promise<CrashState>
+  /** `auto` is one of `AUTOS`, to cash out by itself there. */
+  bet(round: number, amount: number, auto?: number): Promise<CrashState>
   cashOut(round: number): Promise<CrashState>
+  /** `emoji` is one of `CHEERS`. Everyone sees it. */
+  cheer(emoji: string): Promise<void>
 }
