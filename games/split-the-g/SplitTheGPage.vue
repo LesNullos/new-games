@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { shareOf, useClub } from '../shared/club'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { isCalm, shake, vPop } from '../shared/fx'
 import ClubSide from '../shared/ClubSide.vue'
 import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
 import { game, type DayView, type SplitTheGApi } from './game'
-import { drawScene, HEIGHT, TARGET_Y, WIDTH } from './scene'
+import { drawMarks, drawScene, HEIGHT, TARGET_Y, WIDTH } from './scene'
 import { createPour, FALL_MS, FULL, landedAt, TARGET, type Pour } from './sim'
 
 const HOW_TO = [
   'Tap to start the pour, and tap again to stop.',
   'Stop early: the beer still falling lands too.',
-  'Closest to the middle of the G wins. You get one pour a day.',
+  'One pour a day. At midnight, the 3 closest to the middle of the G share the jackpot.',
 ]
 const props = defineProps<{ api: SplitTheGApi }>()
 /** For the site's own sounds and haptics. */
@@ -39,6 +40,13 @@ const confetti = ref<InstanceType<typeof ConfettiLayer>>()
 /** The score counts up before the verdict drops. */
 const counted = ref(0)
 const settled = ref(false)
+/** The line on the board that's pointed out in the glass. */
+const picked = ref<number>()
+
+const club = useClub()
+/** What a line on the board would win if the day ended now. */
+const prize = (i: number) => (club?.data && today.value!.board[i]!.score > 0 ? shareOf(club.data.pot, i + 1) : 0)
+const lastShares = computed(() => club?.data?.jackpot?.shares.map((s) => `${s.mine ? 'You' : s.name} +${s.won}`).join(', '))
 
 const calm = isCalm()
 const sound = createSound()
@@ -225,13 +233,6 @@ function onHide() {
   if (document.hidden && state.value === 'pouring') stop(performance.now() - startedAt)
 }
 
-function onKey(e: KeyboardEvent) {
-  if (e.code !== 'Space' || e.repeat) return
-  if (state.value !== 'waiting' && state.value !== 'pouring') return
-  e.preventDefault()
-  press()
-}
-
 function draw(now: number) {
   frame = requestAnimationFrame(draw)
   if (today.value && state.value === 'done') {
@@ -260,7 +261,10 @@ function draw(now: number) {
     if (t === 1) settle()
   }
   const close = ['pouring', 'saving', 'unsaved'].includes(state.value) || (state.value === 'done' && !settled.value)
-  const goal = close && !calm ? 1 + 0.55 * Math.min(1, Math.max(0, (level - 18) / (TARGET - 18))) : 1
+  // Once everyone lands, get as close as the furthest one allows. Hopeless pours don't count.
+  const spread = Math.max(6, ...board.filter((e) => e.score > 0).map((e) => Math.abs(e.offBy)))
+  const photo = state.value === 'done' && settled.value && now > settledAt + 400
+  const goal = photo ? Math.min(2.4, Math.max(1, 50 / spread)) : close && !calm ? 1 + 0.55 * Math.min(1, Math.max(0, (level - 18) / (TARGET - 18))) : 1
   zoom += (goal - zoom) * (1 - Math.exp(-Math.min(100, now - last) / 160))
   last = now
   const el = canvas.value
@@ -290,23 +294,32 @@ function draw(now: number) {
     stir: !poured ? 0 : landing ? 1 : Math.exp(-(sinceStop - FALL_MS) / 130),
     spilled: level >= FULL,
     reveal: state.value === 'done' && settled.value,
-    // Worst first, so the winner lands last.
-    marks: (state.value === 'done' && settled.value ? [...board].reverse().slice(0, marksShown) : []).map(
-      (e) => ({ name: e.mine ? 'You' : e.name, level: e.spilled ? FULL : TARGET + e.offBy, mine: e.mine, first: e === board[0] }),
-    ),
     time: now,
   })
+  if (!settled.value || state.value !== 'done') return
+  // Worst first, so the winner lands last.
+  const shown = board.map((e, i) => ({ ...e, place: i + 1 })).filter((e) => e.place <= 16 || e.mine)
+  c.setTransform(scale, 0, 0, scale, (width - WIDTH * scale) / 2, height - HEIGHT * scale)
+  drawMarks(
+    c,
+    shown.reverse().slice(0, marksShown).map((e) => ({
+      name: e.mine ? 'You' : e.name,
+      level: e.spilled ? FULL : TARGET + e.offBy,
+      mine: e.mine,
+      place: e.place,
+      dim: picked.value !== undefined && picked.value !== e.place - 1,
+    })),
+    zoom,
+  )
 }
 
 onMounted(() => {
   void load()
   frame = requestAnimationFrame(draw)
-  window.addEventListener('keydown', onKey)
   document.addEventListener('visibilitychange', onHide)
 })
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
-  window.removeEventListener('keydown', onKey)
   document.removeEventListener('visibilitychange', onHide)
   sound.close()
 })
@@ -340,7 +353,7 @@ onBeforeUnmount(() => {
       <ConfettiLayer ref="confetti" />
     </div>
 
-    <div class="flex h-60 shrink-0 items-center lg:col-start-2 lg:row-start-4 lg:border-t-0 justify-center border-t-[3px] border-black bg-white px-4 py-3 text-center">
+    <div class="flex h-60 shrink-0 items-center [@media(min-height:700px)]:h-72 lg:col-start-2 lg:row-start-4 lg:border-t-0 justify-center border-t-[3px] border-black bg-white px-4 py-3 text-center">
       <div class="w-full max-w-sm" aria-live="polite">
         <template v-if="state === 'done' && result && !settled">
           <p class="font-tusker-7600 text-6xl tabular-nums">{{ counted.toFixed(2) }}%</p>
@@ -350,30 +363,34 @@ onBeforeUnmount(() => {
           <p class="text-sm font-bold">
             {{ detail }}{{ detail.endsWith('.') ? '' : '.' }}
             {{ place === 1 ? "You're in the lead!" : `${ordinal(place)} of ${today!.board.length} so far.` }}
+            {{ prize(place - 1) ? `Worth ${prize(place - 1)} coins if it holds.` : '' }}
           </p>
-          <ol class="mt-2 h-28 touch-pan-y overflow-y-auto overscroll-contain rounded-xl border-[3px] border-black text-left">
-            <li
-              v-for="(entry, i) in today!.board"
-              :key="i"
-              class="flex items-center gap-2 border-t border-black/10 px-3 py-1 text-sm font-bold first:border-t-0"
-              v-find="entry.mine"
-              :class="entry.mine && 'bg-yellowy'"
-            >
-              <span class="w-5 font-tusker-7600 text-lg leading-none">{{ i + 1 }}</span>
-              <span class="min-w-0 flex-1 truncate">{{ entry.mine ? 'You' : entry.name }}</span>
-              <span class="text-xs text-black/60">{{ entry.spilled ? 'Spilled' : entry.offBy === 0 ? 'Dead centre' : `${Math.abs(entry.offBy).toFixed(2)} ${entry.offBy > 0 ? 'high' : 'low'}` }}</span>
-              <span class="w-16 text-right tabular-nums">{{ entry.score.toFixed(2) }}%</span>
+          <ol class="mt-2 h-28 touch-pan-y overflow-y-auto overscroll-contain rounded-xl border-[3px] border-black text-left [@media(min-height:700px)]:h-39">
+            <li v-for="(entry, i) in today!.board" :key="i" v-find="entry.mine" class="border-t border-black/10 first:border-t-0">
+              <button
+                type="button"
+                class="flex min-h-9 w-full items-center gap-2 px-3 text-left text-sm font-bold"
+                :class="entry.mine ? 'bg-yellowy' : picked === i && 'bg-black/10'"
+                :aria-pressed="picked === i"
+                @click="picked = picked === i ? undefined : i"
+              >
+                <span class="w-6 text-center font-tusker-7600 text-lg leading-none">{{ ['🥇', '🥈', '🥉'][i] ?? i + 1 }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ entry.mine ? 'You' : entry.name }}</span>
+                <span v-if="prize(i)" class="font-black text-emerald-700 tabular-nums">+{{ prize(i) }}</span>
+                <span class="w-16 text-right tabular-nums">{{ entry.spilled ? 'Spilled' : `${entry.score.toFixed(2)}%` }}</span>
+              </button>
             </li>
           </ol>
           <p class="mt-1.5 text-sm font-bold tabular-nums">Next pour in {{ nextPour }}</p>
         </template>
         <template v-else-if="state === 'ready' || state === 'starting'">
-          <p class="font-tusker-7600 text-2xl uppercase">One pour. Make it count.</p>
-          <p class="text-sm font-bold">Get the beer line to the middle of the G. Stop early: what's still falling lands too.</p>
+          <p class="font-tusker-7600 text-2xl uppercase">{{ club?.data ? `Split ${club.data.pot.toLocaleString('en-CA')} coins` : 'One pour. Make it count.' }}</p>
+          <p class="text-sm font-bold">Get the beer line to the middle of the G. {{ club?.data ? 'The 3 closest share the jackpot at midnight.' : "Stop early: what's still falling lands too." }}</p>
           <p class="mt-1 text-sm font-bold text-black/60">
             {{ today?.poured ? `${today.poured} poured today. Pour to see where they landed.` : 'Be the first to pour today.' }}
             </p>
-          <p v-if="today?.champion" class="truncate text-sm font-bold text-black/60">
+          <p v-if="lastShares" class="truncate text-sm font-bold text-black/60">Last time: {{ lastShares }}</p>
+          <p v-else-if="today?.champion" class="truncate text-sm font-bold text-black/60">
             Yesterday's winner: {{ today.champion.name }}, {{ today.champion.score.toFixed(2) }}%
           </p>
         </template>

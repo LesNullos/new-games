@@ -1,7 +1,26 @@
 import { expect, test } from 'vitest'
-import { dayOf, finish, resetsAt, start, view, type Day } from './server'
+import { closeDay, dayOf, finish, LATE_MS, resetsAt, start, view, type Day } from './server'
 
 const day = (key = '2026-12-22'): Day => ({ key, pours: [] })
+
+test('a day closes once, a little after midnight', () => {
+  const d = day()
+  const midnight = resetsAt(Date.UTC(2026, 11, 22, 17))
+  for (const [id, stop] of [['p1', 1000], ['p2', 5000], ['p3', 1e6], ['p4', 5200]] as const) {
+    start(d, id, id, id, 11, midnight - 2e6)
+    if (id !== 'p4') finish([d], id, id, stop, midnight - 1)
+  }
+  expect(closeDay(d, midnight + LATE_MS - 1)).toBeUndefined()
+  finish([d], 'p4', 'p4', 5200, midnight + 1000)
+  const board = view(d, undefined, 'p1', midnight).board
+  const names = board.filter((e) => e.score > 0).map((e) => e.name)
+  expect(names.length).toBeGreaterThan(0)
+  expect(names).not.toContain('p3')
+  expect(closeDay(d, midnight + LATE_MS)).toEqual(names)
+  expect(closeDay(d, midnight + LATE_MS)).toBeUndefined()
+  start(d, 'p5', 'p5', 'p5', 11, midnight - 9000)
+  expect(() => finish([d], 'p5', 'p5', 5000, midnight + LATE_MS)).toThrow('gone')
+})
 
 test('one pour a day, and leaving halfway gives the same one back', () => {
   const d = day()

@@ -1,7 +1,8 @@
 # Nullos new games
 
 Game prototypes for nullos.ca. Each folder in `games/` is one game that can be copied into the site, together
-with `games/shared/` (sounds, confetti, and the coins, jackpot and ranks they share). Its README explains how.
+with `games/shared/` (sounds, confetti, and the coins, jackpot and ranks they share). Its README explains how,
+and [games/CLAUDE.md](games/CLAUDE.md) is the full guide, written for the Claude that works on the real site.
 Games in `archive/` are on hold. `playground/` is only for trying the games locally. Its fake server is shared, so phones and
 tabs open on the same playground play together.
 

@@ -5,8 +5,10 @@ import { inject, reactive, type InjectionKey } from 'vue'
 export const REACTIONS = ['🔥', '💀'] as const
 export type Reaction = (typeof REACTIONS)[number]
 
-/** A bet of 10 has a 10 in 50,000 chance at the jackpot. Bigger bets have a bigger one, so every coin counts the same. */
-export const POT_ODDS = 50_000
+/** Split the G shares out the jackpot every midnight: this much for the closest pour, the second and the third. */
+export const SHARES = [0.5, 0.3, 0.2]
+/** Coins for a place, from 1. Whatever isn't won stays in for the next day. */
+export const shareOf = (pot: number, place: number) => Math.floor(pot * (SHARES[place - 1] ?? 0) + 1e-9)
 
 export interface ClubWin {
   id: number
@@ -48,8 +50,8 @@ export interface ClubState {
   coins: number
   /** Whole coins in the jackpot right now. */
   pot: number
-  /** The last time it was won. */
-  jackpot?: { id: number; name: string; mine: boolean; won: number }
+  /** The last time it was shared out, closest pour first. */
+  jackpot?: { day: string; shares: { name: string; mine: boolean; won: number }[] }
   /** Big wins, newest first. */
   wins: ClubWin[]
   /** My biggest this week. */
@@ -119,6 +121,7 @@ export function createClub(api: ClubApi) {
       }
       return {
         win(coins: number) {
+          if (!open) return
           club.coins += coins
           gained += coins
         },

@@ -1,5 +1,5 @@
 // Server only: coins, the jackpot, big wins, and the weekly ranking.
-import { betRecord, nextRecord, POT_ODDS, REACTIONS, type ClubState, type ClubWin, type PlayRecord, type Reaction } from './club'
+import { betRecord, nextRecord, REACTIONS, shareOf, SHARES, type ClubState, type ClubWin, type PlayRecord, type Reaction } from './club'
 
 export interface Account {
   id: string
@@ -22,13 +22,13 @@ export interface Club {
   accounts: Account[]
   /** In hundredths of a coin, so small bets count too. */
   pot: number
-  jackpot?: { id: number; playerId: string; name: string; won: number }
+  jackpot?: { day: string; shares: { playerId: string; name: string; won: number }[] }
   wins: SavedWin[]
   lastWeek?: ClubState['lastWeek']
   nextId: number
 }
 
-/** The house starts every pot with this. */
+/** The house adds this to every new pot. */
 export const POT_START = 500
 /** Share of every slot and Plinko bet that goes in the pot. */
 export const POT_SHARE = 0.01
@@ -100,16 +100,27 @@ export function announce(club: Club, playerId: string, game: string, text: strin
   if (won > (account.best?.won ?? 0)) account.best = win
 }
 
-/** Feeds the pot with a bet, and maybe wins it. Returns the coins won, already paid. */
-export function playPot(club: Club, playerId: string, game: string, bet: number, random: () => number, now: number): number {
+/** Every slot spin and Plinko drop adds a little to the pot. */
+export function feedPot(club: Club, bet: number) {
   club.pot += Math.round(bet * POT_SHARE * 100)
-  if (random() >= bet / POT_ODDS) return 0
-  const won = Math.floor(club.pot / 100)
-  club.pot = POT_START * 100
-  pay(club, playerId, won)
-  announce(club, playerId, game, 'jackpot', won, now)
-  club.jackpot = { id: club.nextId++, playerId, name: find(club, playerId).name, won }
-  return won
+}
+
+/**
+ * Shares out the pot of a day that is over, and pays it. `players` are the ids `closeDay` gives, best first. What isn't won
+ * stays in, and if nobody poured the whole pot waits for the next day.
+ */
+export function sharePot(club: Club, day: string, players: string[], now: number) {
+  const pot = Math.floor(club.pot / 100)
+  const shares = players.slice(0, SHARES.length).map((playerId, i) => ({ playerId, name: find(club, playerId).name, won: shareOf(pot, i + 1) }))
+  if (!shares.length) return
+  // Last place first, so the winner ends up on top of the news
+  for (const [i, { playerId, won }] of [...shares.entries()].reverse()) {
+    pay(club, playerId, won)
+    announce(club, playerId, 'Split the G', ['1st place', '2nd place', '3rd place'][i]!, won, now)
+    club.pot -= won * 100
+  }
+  club.pot += POT_START * 100
+  club.jackpot = { day, shares }
 }
 
 /** One reaction each. The same one again takes it back. */
@@ -136,7 +147,10 @@ export function view(club: Club, playerId: string, now: number): ClubState {
     serverNow: now,
     coins: me.coins,
     pot: Math.floor(club.pot / 100),
-    jackpot: club.jackpot && { id: club.jackpot.id, name: club.jackpot.name, won: club.jackpot.won, mine: club.jackpot.playerId === playerId },
+    jackpot: club.jackpot && {
+      day: club.jackpot.day,
+      shares: club.jackpot.shares.map(({ playerId: id, name, won }) => ({ name, won, mine: id === playerId })),
+    },
     wins: club.wins.map(show),
     best: me.best && show(me.best),
     records: me.records ?? {},

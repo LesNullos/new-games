@@ -1,7 +1,8 @@
 # Split the G
 
 Stop the pour so the beer line ends in the middle of the G. Beer still falling when you stop lands too. One pour a day,
-then you see where everyone else landed. `view` keeps the results hidden from anyone who hasn't poured yet. Prototype: no coins or pot yet.
+then you see where everyone else landed. `view` keeps the results hidden from anyone who hasn't poured yet. Pouring is free, and
+the three closest share the day's jackpot at midnight.
 
 ## Adding it to nullos.ca
 
@@ -16,9 +17,15 @@ then you see where everyone else landed. `view` keeps the results hidden from an
    - `start()`: `start(today, playerId, name, newId, seed, now)` with a random whole-number seed (0 to 2^32 - 1).
    - `finish(id, stopMs)`: `finish([today, yesterday], playerId, id, stopMs, now)`, then return `view(...)`.
    - Load and save the day in a transaction, so two people finishing together don't erase each other.
-4. Add it to the games list and navigation.
+4. Share out the jackpot when a day is over: see "The jackpot" in `shared/README.md`. A pour still running at midnight gets 2 more
+   minutes to count.
+5. Add it to the games list and navigation.
+
+## Good to know
+
+- On an exact tie, whoever started pouring first is ahead.
+- A spilled pour, or one so far off that it scores 0%, wins nothing.
 
 ## Still to decide
 
-- Where the pot comes from, who gets it in a tie, and what happens if only one person plays.
-- Cheating: the browser knows the seed, so a determined player could work out the perfect stop time.
+- Cheating: the browser knows the seed, so a determined player could work out the perfect stop time, and win real coins.

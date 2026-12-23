@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { betRecord, POT_ODDS } from './club'
-import { announce, newClub, pay, playPot, POT_START, react, recordBet, recordScore, roll, take, view, weekOf } from './clubServer'
+import { betRecord } from './club'
+import { announce, feedPot, newClub, pay, POT_START, react, recordBet, recordScore, roll, sharePot, take, view, weekOf } from './clubServer'
 
 const NOW = Date.UTC(2026, 11, 22, 17)
 const DAY = 86_400_000
@@ -17,14 +17,19 @@ test('nobody can spend what they do not have', () => {
   expect(view(c, 'a', NOW).coins).toBe(100)
 })
 
-test('the pot grows with every bet, and pays once', () => {
+test('the pot grows with bets, and the closest pours share it', () => {
   const c = club()
-  expect(playPot(c, 'a', 'Plinko', 50, () => 0.5, NOW)).toBe(0)
-  expect(playPot(c, 'a', 'Plinko', 50, () => 0.5, NOW)).toBe(0)
-  expect(playPot(c, 'b', 'Plinko', 100, () => 100 / POT_ODDS, NOW)).toBe(0)
-  expect(playPot(c, 'b', 'Plinko', 100, () => 0, NOW)).toBe(POT_START + 3)
-  expect(view(c, 'b', NOW)).toMatchObject({ coins: 1000 + POT_START + 3, pot: POT_START, jackpot: { mine: true } })
-  expect(view(c, 'a', NOW).jackpot!.mine).toBe(false)
+  feedPot(c, 50)
+  feedPot(c, 50)
+  expect(view(c, 'a', NOW).pot).toBe(POT_START + 1)
+  sharePot(c, 'monday', [], NOW)
+  expect(view(c, 'a', NOW)).toMatchObject({ pot: POT_START + 1, jackpot: undefined })
+  // Only two pours: third place's part stays in
+  sharePot(c, 'tuesday', ['b', 'a'], NOW)
+  const after = view(c, 'a', NOW)
+  expect(after.jackpot).toEqual({ day: 'tuesday', shares: [{ name: 'B', won: 250, mine: false }, { name: 'A', won: 150, mine: true }] })
+  expect(after).toMatchObject({ coins: 1150, pot: 101 + POT_START })
+  expect(view(c, 'b', NOW).coins).toBe(1250)
 })
 
 test('weeks start on Monday and crown last week', () => {

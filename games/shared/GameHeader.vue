@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { POT_ODDS, REACTIONS, useClub, type ClubWin, type PlayRecord, type Reaction } from './club'
+import { REACTIONS, useClub, type ClubWin, type PlayRecord, type Reaction } from './club'
 import ClubSheet from './ClubSheet.vue'
 import ConfettiLayer from './ConfettiLayer.vue'
 import { vPop } from './fx'
@@ -26,7 +26,7 @@ let toastTimer = 0
 let jackpotTimer = 0
 let toasts = 0
 let lastWin: number | undefined
-let lastJackpot: number | undefined
+let loaded = false
 let cheers = new Set<string>()
 
 const SEEN = `nullos.games.seen.${props.game.id}`
@@ -44,9 +44,8 @@ function show(text: string, win?: ClubWin, best = false) {
   toastTimer = window.setTimeout(() => (toast.value = undefined), 4500)
   props.sound.tone(880, 1175, 0.12, 0.05)
 }
-const oneIn = (bet: number) => `1 in ${(POT_ODDS / bet).toLocaleString('en-CA')}`
 function explainPot() {
-  show(`Every slot spin and Plinko ball can win it. Bet 10: ${oneIn(10)}. Bet 100: ${oneIn(100)}.`)
+  show('Pour your daily pint in Split the G to win it. At midnight, the 3 closest pours share it. Every slot spin and Plinko ball adds to it.')
 }
 function react(reaction: Reaction) {
   const { win } = toast.value!
@@ -64,17 +63,18 @@ watch(news, (data) => {
   const mine = data.wins.filter((w) => w.mine)
   const now = mine.flatMap((w) => REACTIONS.flatMap((r) => w.reactions[r].map((name) => ({ key: `${w.id} ${r} ${name}`, text: `${name} ${r} your ${w.text}` }))))
   const cheer = now.find((n) => !cheers.has(n.key))
-  if (cheer && lastJackpot !== undefined) show(cheer.text)
+  if (cheer && loaded) show(cheer.text)
   cheers = new Set(now.map((n) => n.key))
+  loaded = true
 })
-// Waits for a quiet moment to pass, and my own waits until the reels have stopped.
-watch([news, () => club?.pending, () => props.quiet], () => {
-  const hit = news.value?.jackpot
-  if (!news.value) return
-  if (lastJackpot === undefined) lastJackpot = hit?.id ?? 0
-  if (!hit || hit.id === lastJackpot || props.quiet || (hit.mine && club!.pending)) return
-  lastJackpot = hit.id
-  jackpot.value = { text: hit.mine ? 'You hit the jackpot!' : `${hit.name} hit the jackpot!`, won: hit.won }
+// My part of the jackpot is paid at midnight, so this shows it the next time I'm here, once.
+const PAID = 'nullos.games.jackpot'
+watch([news, () => props.quiet, intro], () => {
+  const last = news.value?.jackpot
+  const won = last?.shares.find((s) => s.mine)?.won
+  if (!won || props.quiet || intro.value || localStorage.getItem(PAID) === last!.day) return
+  localStorage.setItem(PAID, last!.day)
+  jackpot.value = { text: 'Your part of the jackpot!', won }
   toast.value = undefined
   props.sound.win(true)
   confetti.value?.burst(0.5, 0.4, 400)
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
     <div v-if="toast" :key="toast.key" v-pop="toast.key" class="absolute inset-x-2 top-full mt-1 flex items-center gap-1 rounded-2xl border-[3px] border-black pl-3 shadow-cartoon" :class="toast.best ? 'bg-yellowy' : 'bg-white'" role="status">
       <span class="min-w-0 flex-1 py-2 leading-tight" :class="toast.best ? 'pr-3 text-center font-tusker-7600 text-2xl uppercase' : 'text-sm font-black'">{{ toast.text }}</span>
       <template v-if="toast.win">
-        <button v-for="r in REACTIONS" :key="r" type="button" class="size-11 text-2xl" :aria-label="`React ${r}`" @click="react(r)">{{ r }}</button>
+        <button v-for="r in REACTIONS" :key="r" type="button" class="size-11 text-2xl" :aria-label="`Send ${toast.win.name} ${r}`" @click="react(r)">{{ r }}</button>
       </template>
     </div>
 

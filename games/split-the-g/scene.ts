@@ -29,51 +29,68 @@ export interface Mark {
   name: string
   level: number
   mine: boolean
-  first: boolean
+  /** From 1. */
+  place: number
+  /** Someone else is being pointed out. */
+  dim: boolean
 }
 
-/** Names on both sides of the glass, each pointing at its own line. */
-function drawMarks(c: CanvasRenderingContext2D, marks: Mark[]) {
-  const GAP = 23
+/**
+ * The photo finish: a line at the exact height where each person's beer ended, with their name at the side. Draw it over the
+ * scene without its zoom, so the names keep their size.
+ */
+export function drawMarks(c: CanvasRenderingContext2D, marks: Mark[], zoom: number) {
+  const GAP = 25
+  const [HIGHEST, LOWEST] = [22, BOTTOM - 8]
+  const heightOf = (m: Mark) => TARGET_Y + (yOf(m.level) - TARGET_Y) * zoom
+  const inside = (y: number) => Math.max(HIGHEST, Math.min(LOWEST, y))
   const sorted = [...marks].sort((a, b) => b.level - a.level)
+  c.lineJoin = c.lineCap = 'round'
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
   for (const side of [-1, 1]) {
-    const mine = sorted.filter((_, i) => i % 2 === (side < 0 ? 0 : 1))
+    const group = sorted.filter((_, i) => i % 2 === (side < 0 ? 0 : 1))
     // Push names apart where people landed close together, then centre the group again.
-    const ys = mine.map((m) => yOf(m.level))
+    const ys = group.map((m) => inside(heightOf(m)))
     for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i]!, ys[i - 1]! + GAP)
-    const shift = mine.reduce((sum, m, i) => sum + ys[i]! - yOf(m.level), 0) / (mine.length || 1)
-    const lift = Math.max(shift, (ys.at(-1) ?? 0) - (BOTTOM - 14))
-    mine.forEach((mark, i) => {
-      const y = ys[i]! - Math.min(lift, ys[0]! - 40)
-      const at = yOf(mark.level)
-      const wall = MIDDLE + side * (68 + 34 * Math.min(1, mark.level / 80))
-      c.font = '900 14px -apple-system, sans-serif'
+    const shift = group.reduce((sum, m, i) => sum + ys[i]! - inside(heightOf(m)), 0) / (group.length || 1)
+    const lift = Math.min(Math.max(shift, (ys.at(-1) ?? 0) - LOWEST), (ys[0] ?? 0) - HIGHEST)
+    group.forEach((mark, i) => {
+      const y = ys[i]! - lift
+      const real = heightOf(mark)
+      const at = inside(real)
+      const color = mark.mine ? '#ffe927' : mark.place === 1 ? '#5fd0b4' : '#fff'
       const name = mark.name.length > 9 ? `${mark.name.slice(0, 8)}…` : mark.name
-      const width = c.measureText(name).width + 14
-      const x = side < 0 ? 4 : WIDTH - 4 - width
+      // An arrow for who is too far off to fit
+      const text = `${['🥇 ', '🥈 ', '🥉 '][mark.place - 1] ?? ''}${name}${real < at ? ' ↑' : real > at ? ' ↓' : ''}`
+      c.globalAlpha = mark.dim ? 0.3 : 1
+      c.font = '900 14px -apple-system, system-ui, sans-serif'
+      const width = c.measureText(text).width + 14
+      const x = side < 0 ? 5 : WIDTH - 5 - width
       const edge = side < 0 ? x + width : x
-      for (const [size, color] of [[6, '#000'], [3, mark.mine ? '#ffe927' : mark.first ? '#5fd0b4' : '#fff']] as const) {
-        c.strokeStyle = color
-        c.lineWidth = size
-        c.beginPath()
-        c.moveTo(edge, y)
-        c.lineTo(wall, at)
-        c.lineTo(wall - side * 26, at)
-        c.stroke()
+      if (real === at) {
+        for (const [size, paint] of [[6, '#000'], [2.5, color]] as const) {
+          c.strokeStyle = paint
+          c.lineWidth = size
+          c.beginPath()
+          c.moveTo(edge, y)
+          c.lineTo(edge - side * 12, at)
+          c.lineTo(MIDDLE + side * 34 * zoom, at)
+          c.stroke()
+        }
       }
-      c.fillStyle = mark.mine ? '#ffe927' : mark.first ? '#5fd0b4' : '#fff'
+      c.fillStyle = color
       c.strokeStyle = '#000'
       c.lineWidth = 3
       c.beginPath()
-      c.roundRect(x, y - 10, width, 20, 7)
+      c.roundRect(x, y - 11, width, 22, 8)
       c.fill()
       c.stroke()
       c.fillStyle = '#000'
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      c.fillText(name, x + width / 2, y + 1)
+      c.fillText(text, x + width / 2, y + 1)
     })
   }
+  c.globalAlpha = 1
 }
 
 export interface View {
@@ -85,7 +102,6 @@ export interface View {
   spilled: boolean
   /** Show where the middle of the G was. */
   reveal: boolean
-  marks: Mark[]
   /** Milliseconds, for the bubbles and the stream's wobble. */
   time: number
 }
@@ -162,16 +178,32 @@ export function drawScene(c: CanvasRenderingContext2D, view: View) {
     }
   }
 
-  // The G, centred on the target by its real ink, whatever font loads
-  c.font = '92px tusker-7600, Impact, sans-serif'
-  c.textAlign = 'center'
-  c.textBaseline = 'alphabetic'
-  const ink = c.measureText('G')
-  const baseline = yOf(TARGET) + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2
-  c.lineWidth = 7
-  c.strokeText('G', MIDDLE, baseline)
-  c.fillStyle = '#ffc233'
-  c.fillText('G', MIDDLE, baseline)
+  // The G is drawn by hand, so its bar is exactly on the target on every phone, whatever fonts it has
+  const g = TARGET_Y
+  c.save()
+  c.lineCap = 'butt'
+  c.lineJoin = 'miter'
+  for (const [size, color, more] of [[27, '#000', 6], [15, '#ffc233', 0]] as const) {
+    c.strokeStyle = color
+    c.lineWidth = size
+    c.beginPath()
+    c.moveTo(MIDDLE + 19, g - 17 + more)
+    c.lineTo(MIDDLE + 19, g - 22)
+    c.bezierCurveTo(MIDDLE + 19, g - 47, MIDDLE - 19, g - 47, MIDDLE - 19, g - 22)
+    c.lineTo(MIDDLE - 19, g + 22)
+    c.bezierCurveTo(MIDDLE - 19, g + 47, MIDDLE + 19, g + 47, MIDDLE + 19, g + 22)
+    c.lineTo(MIDDLE + 19, g)
+    c.lineTo(MIDDLE - 1 - more, g)
+    c.stroke()
+  }
+  // The line to hit
+  c.strokeStyle = '#000'
+  c.lineWidth = 2
+  c.beginPath()
+  c.moveTo(MIDDLE - 1, g)
+  c.lineTo(MIDDLE + 26.5, g)
+  c.stroke()
+  c.restore()
 
   // The beer line stays readable across the G
   if (level > 0 && !spilled) {
@@ -234,5 +266,4 @@ export function drawScene(c: CanvasRenderingContext2D, view: View) {
     c.stroke()
     c.setLineDash([])
   }
-  drawMarks(c, view.marks)
 }

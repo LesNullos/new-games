@@ -31,7 +31,8 @@ function join(id: string, name: string, coins = START_COINS) {
   if (!bank.accounts.some((a) => a.id === id)) bank.accounts.push({ id, name, coins, week: 0, played: false })
 }
 const BOTS = ['Bot Bob', 'Bot Zoe', 'Bot Max']
-BOTS.forEach((bot) => join(bot, bot, 1_000_000))
+const POURERS = [...BOTS, 'Bot Lou', 'Bot Kim']
+POURERS.forEach((bot) => join(bot, bot, 1_000_000))
 
 /** Tells everyone when a win is at least `min` times the bet. */
 function brag(id: string, game: string, bet: number, won: number, min: number, text = `${Number((won / bet).toFixed(1))}x`) {
@@ -40,6 +41,8 @@ function brag(id: string, game: string, bet: number, won: number, min: number, t
 
 const theClub = (me: Player): ClubApi => ({
   async state() {
+    // Pays yesterday's jackpot, whichever game people are in
+    dayNow()
     return club.view(bank, me.id, Date.now())
   },
   async react(winId, reaction) {
@@ -56,7 +59,7 @@ function dayNow() {
   const now = Date.now() + skipped
   const key = split.dayOf(now)
   if (days[0]?.key !== key) {
-    const pours = ['Bot Bob', 'Bot Zoe', 'Bot Max', 'Bot Lou', 'Bot Kim'].map((name) => {
+    const pours = POURERS.map((name) => {
       const seed = Math.floor(Math.random() * 2 ** 32)
       const aim = TARGET + (Math.random() + Math.random() - 1) * 14
       const pour = createPour(seed)
@@ -66,6 +69,10 @@ function dayNow() {
     })
     days.unshift({ key, pours })
     days.length = Math.min(days.length, 2)
+  }
+  for (const day of days) {
+    const players = split.closeDay(day, now)
+    if (players) club.sharePot(bank, day.key, players, Date.now())
   }
   return { now, today: days[0]!, yesterday: days[1] }
 }
@@ -177,7 +184,7 @@ const plinko = (me: Player): PlinkoApi => ({
     club.pay(bank, me.id, fresh.won)
     club.recordBet(bank, me.id, 'Plinko', bet, fresh.won)
     brag(me.id, 'Plinko', bet, fresh.won, 6)
-    club.playPot(bank, me.id, 'Plinko', bet, Math.random, Date.now())
+    club.feedPot(bank, bet)
     drops.set(key, fresh)
     return fresh
   },
@@ -196,7 +203,7 @@ const blowTheShack = (me: Player): ShackApi => ({
     club.pay(bank, me.id, fresh.won)
     club.recordBet(bank, me.id, 'Blow the Shack', cost, fresh.won)
     brag(me.id, 'Blow the Shack', bet, fresh.won, buy ? 40 : 10)
-    club.playPot(bank, me.id, 'Blow the Shack', cost, Math.random, Date.now())
+    club.feedPot(bank, cost)
     spins.set(key, fresh)
     return fresh
   },

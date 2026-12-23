@@ -22,14 +22,25 @@ Optional, and connected once for every game. Without it, the games simply don't 
      +50% in Shack Street.
    - `recordBet` once for every finished bet, **lost ones too**, with the game's title. It keeps the personal bests and win
      streaks. For bought bonuses, the bet is the full price. Split the G has no bets: use `recordScore`.
-   - After each slot spin or Plinko drop: `playPot(club, playerId, game, cost, random, now)`, with a secure random source.
+   - After each slot spin or Plinko drop: `feedPot(club, cost)`.
 
 `playground/fakeServer.ts` does all of this for every game: copy from there.
 
 The 👑 and 🤡 of last week are in `view(...).lastWeek`, for a frame on the profile pictures.
 
-## The jackpot's odds
+## The jackpot
 
-Each slot spin and Plinko drop adds 1% of the bet to the pot, and has a chance of `bet / 50,000` of winning it. It starts at
-500 and is won at about 1000 on average, once every 50,000 coins bet. That gives back about 2% more, so the slot returns about
-98% and Plinko 97.6%.
+Split the G shares it out. Every slot spin and Plinko drop adds 1% of the bet. After midnight, the closest pour gets 50%, the
+second 30% and the third 20% (`SHARES` in `club.ts`). If fewer than three people win, the rest stays in. If nobody does, all
+of it stays. After each payout, the house adds 500 for the next day.
+
+At the start of the club's `state()` and of every Split the G call, in the same transaction:
+
+```ts
+for (const day of [today, yesterday]) {
+  const players = closeDay(day, now) // from split-the-g/server.ts, gives them only once
+  if (players) sharePot(club, day.key, players, now)
+}
+```
+
+Save the day too: that's what stops it from paying twice. Never drop a day that isn't closed yet.
