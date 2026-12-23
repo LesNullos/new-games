@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["games", "playground"]
+  "include": ["games", "archive", "playground"]
 }

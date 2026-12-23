@@ -1,10 +1,11 @@
-import type { DerbyApi, DerbyState, Runner } from '../games/bongaroo-derby/game'
-import { RACE_MS } from '../games/bongaroo-derby/rules'
-import { drawOrder } from '../games/bongaroo-derby/server'
+import type { ShackApi, Spin } from '../games/blow-the-shack/game'
+import { spin } from '../games/blow-the-shack/server'
 import type { CrashApi } from '../games/nullo-crash/game'
 import * as crash from '../games/nullo-crash/server'
 import type { Drop, PlinkoApi } from '../games/plinko/game'
 import { drop as plinkoDrop } from '../games/plinko/server'
+import type { MarketApi } from '../games/shack-street/game'
+import * as market from '../games/shack-street/server'
 import type { SplitTheGApi } from '../games/split-the-g/game'
 import * as split from '../games/split-the-g/server'
 import { createPour, judge, levelAt, TARGET } from '../games/split-the-g/sim'
@@ -96,47 +97,6 @@ const nulloCrash = (me: Player): CrashApi => ({
   },
 })
 
-// A race every minute or so instead of every night. These runners are made up.
-const runners: Runner[] = [
-  ['Turbo', 9, '#ff9cdd'],
-  ['Moose', 7, '#70acfe'],
-  ['Biscuit', 6, '#ffe927'],
-  ['Rocket', 5, '#ffa24b'],
-  ['Noodle', 4, '#c891f3'],
-  ['Pickle', 3, '#ffffff'],
-  ['Tank', 2, '#ff6161'],
-  ['Snail', 1, '#ffc233'],
-].map(([name, strength, color]) => ({ id: String(name), name, strength, color }) as Runner)
-
-let night: Omit<DerbyState, 'serverNow' | 'bets'> | undefined
-let bets: { playerId: string; player: string; runnerId: string; amount: number }[] = []
-
-function tonight(me: Player): DerbyState {
-  const serverNow = Date.now()
-  if (!night || serverNow > night.raceAt + RACE_MS + 8000) {
-    const lockAt = serverNow + 15_000
-    night = { lockAt, raceAt: lockAt + 5000, runners }
-    bets = [{ playerId: 'bot', player: 'Bot Bob', runnerId: 'Moose', amount: 10 }]
-  }
-  if (serverNow >= night.lockAt) {
-    night.race ??= { seed: Math.floor(Math.random() * 2 ** 32), order: drawOrder(runners, Math.random) }
-  }
-  return { ...night, serverNow, bets: bets.map(({ playerId, ...bet }) => ({ ...bet, mine: playerId === me.id })) }
-}
-
-const bongarooDerby = (me: Player): DerbyApi => ({
-  async state() {
-    return tonight(me)
-  },
-  async bet(runnerId, amount) {
-    const state = tonight(me)
-    if (state.race) throw new Error('Too late, bets are closed.')
-    if (state.bets.some((b) => b.mine)) throw new Error('You already have a bet.')
-    bets.push({ playerId: me.id, player: me.name, runnerId, amount })
-    return tonight(me)
-  },
-})
-
 const drops = new Map<string, Drop>()
 
 const plinko = (me: Player): PlinkoApi => ({
@@ -148,12 +108,66 @@ const plinko = (me: Player): PlinkoApi => ({
   },
 })
 
+const spins = new Map<string, Spin>()
+
+const blowTheShack = (me: Player): ShackApi => ({
+  async spin(id, bet, buy) {
+    const key = `${me.id} ${id}`
+    const saved = spins.get(key) ?? spin(bet, Math.random, buy)
+    spins.set(key, saved)
+    return saved
+  },
+})
+
+let marketDay: market.Day | undefined
+let marketBefore: market.Day | undefined
+/** When each bot opens or closes its next trade. */
+const botMoves: Record<string, number> = { 'Bot Bob': 0, 'Bot Zoe': 0, 'Bot Max': 0 }
+
+function marketNow() {
+  const now = Date.now()
+  const today = market.dayOf(now)
+  if (marketDay && marketDay.day !== today) {
+    market.settle(marketDay, now)
+    marketBefore = marketDay
+    marketDay = undefined
+  }
+  const day = (marketDay ??= { day: today, prices: market.drawPrices(Math.random), trades: [] })
+  market.settle(day, now)
+  for (const [bot, at] of Object.entries(botMoves)) {
+    if (now < at || now % 60_000 > 49_000) continue
+    botMoves[bot] = now + 4000 + Math.random() * 16_000
+    const trade = day.trades.find((t) => t.playerId === bot && t.closedAt === undefined)
+    if (trade) market.close(day, bot, trade.id, now)
+    else market.open(day, bot, bot, Math.random() < 0.5 ? 'up' : 'down', Math.random() < 0.5 ? 20 : 50, now)
+  }
+  return { day, now }
+}
+
+const shackStreet = (me: Player): MarketApi => ({
+  async state() {
+    const { day, now } = marketNow()
+    return market.view(day, marketBefore, me.id, now)
+  },
+  async open(side, amount) {
+    const { day, now } = marketNow()
+    market.open(day, me.id, me.name, side, amount, now)
+    return this.state()
+  },
+  async close(id) {
+    const { day, now } = marketNow()
+    market.close(day, me.id, id, now)
+    return this.state()
+  },
+})
+
 const games: Record<string, (me: Player) => object> = {
   menu,
   'split-the-g': splitTheG,
   'nullo-crash': nulloCrash,
-  'bongaroo-derby': bongarooDerby,
   plinko,
+  'blow-the-shack': blowTheShack,
+  'shack-street': shackStreet,
 }
 
 export async function handle(game: string, call: string, me: Player, args: unknown[]): Promise<unknown> {

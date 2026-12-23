@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import BongarooDerbyPage from '../games/bongaroo-derby/BongarooDerbyPage.vue'
-import { game as derby } from '../games/bongaroo-derby/game'
+import BlowTheShackPage from '../games/blow-the-shack/BlowTheShackPage.vue'
+import { game as shack } from '../games/blow-the-shack/game'
 import { game as crash } from '../games/nullo-crash/game'
 import NulloCrashPage from '../games/nullo-crash/NulloCrashPage.vue'
 import { game as plinko } from '../games/plinko/game'
 import PlinkoPage from '../games/plinko/PlinkoPage.vue'
+import { game as street } from '../games/shack-street/game'
+import ShackStreetPage from '../games/shack-street/ShackStreetPage.vue'
 import { game as split } from '../games/split-the-g/game'
 import SplitTheGPage from '../games/split-the-g/SplitTheGPage.vue'
 import { connect, me } from './client'
@@ -13,7 +15,8 @@ import { connect, me } from './client'
 const games = [
   { ...split, page: SplitTheGPage, api: connect(split.id) },
   { ...crash, page: NulloCrashPage, api: connect(crash.id) },
-  { ...derby, page: BongarooDerbyPage, api: connect(derby.id) },
+  { ...shack, page: BlowTheShackPage, api: connect(shack.id) },
+  { ...street, page: ShackStreetPage, api: connect(street.id) },
   { ...plinko, page: PlinkoPage, api: connect(plinko.id) },
 ]
 const menu = connect<{ skipDay(): Promise<void> }>('menu')

@@ -7,7 +7,8 @@ before he falls. Everyone sees who got out and who didn't. Prototype: no real co
 
 1. Copy this folder and `shared/` in, next to each other, and add a `/nullo-crash` route with `meta: { fullscreen: true }`, like BK Bird.
 2. Show `<NulloCrashPage :api="{ state, bet, cashOut }" :peep="pictureUrl" @feel="yourHaptics" />`. Put the site's header
-   with its back button in the `header` slot: the home-screen app has no browser back button.
+   with its back button in the `header` slot: the home-screen app has no browser back button. Leave its right side
+   free for the sound button.
 3. Save **one round for the whole site** and write three signed-in server calls. Each one, **in a transaction**: loads the
    round, runs `round = advance(round, Date.now(), random)` from `server.ts`, does its own part, saves, moves the coins,
    and returns `view(round, playerId, Date.now())`.

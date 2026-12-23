@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { isCalm, shake, vPop } from '../shared/fx'
+import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import SoundButton from '../shared/SoundButton.vue'
 import type { DayView, SplitTheGApi } from './game'
 import { drawScene, HEIGHT, TARGET_Y, WIDTH } from './scene'
 import { createPour, FALL_MS, FULL, landedAt, TARGET, type Pour } from './sim'
@@ -69,7 +69,7 @@ function receive(day: DayView) {
   const changed = today.value && today.value.day !== day.day
   today.value = day
   resetsAt = performance.now() + day.resetsAt - day.serverNow
-  if (state.value === 'loading' || (changed && state.value === 'done')) {
+  if (state.value === 'loading' || (state.value === 'done' && (changed || !result.value))) {
     if (result.value) {
       // Already poured today: go straight to the results.
       level = result.value.spilled ? FULL : TARGET + result.value.offBy
@@ -149,6 +149,13 @@ async function save() {
     const landing = startedAt + stopMs + FALL_MS + 250 - performance.now()
     if (landing > 0) await new Promise((done) => setTimeout(done, landing))
     receive(verdict)
+    if (!result.value) {
+      // Midnight passed during the pour: it counts for yesterday, and today's is still to play.
+      run = undefined
+      level = 0
+      state.value = 'ready'
+      return
+    }
     counted.value = ticks = 0
     settled.value = false
     doneAt = performance.now()
@@ -157,6 +164,14 @@ async function save() {
     error.value = (e as Error).message
     state.value = 'unsaved'
   }
+}
+
+/** For a pour the server doesn't know anymore. If it did count, this shows the result instead. */
+function giveUp() {
+  run = undefined
+  state.value = 'loading'
+  error.value = ''
+  void load()
 }
 
 /** The big moment, once the score has counted up. */
@@ -284,8 +299,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-svh touch-manipulation flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-bluey">
-    <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Split the G</h1></slot>
+  <div class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-bluey">
+    <GameHeader :sound="sound">
+      <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Split the G</h1></slot>
+    </GameHeader>
 
     <div
       ref="stage"
@@ -304,7 +321,6 @@ onBeforeUnmount(() => {
       >
         Tap to pour, tap again to stop
       </p>
-      <SoundButton :sound="sound" class="absolute top-2 right-2" @pointerdown.stop />
       <ConfettiLayer ref="confetti" />
     </div>
 
@@ -368,6 +384,7 @@ onBeforeUnmount(() => {
         >
           Send my pour again
         </button>
+        <button v-if="state === 'unsaved'" type="button" class="mt-1 min-h-11 w-full font-black" @click="giveUp">Start over</button>
       </div>
     </div>
   </div>

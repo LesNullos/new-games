@@ -33,6 +33,12 @@ export function createSound() {
     engine = undefined
   }
 
+  /** iPhones pause sound during calls and app switches. Wake it up on the way back. */
+  const wake = () => {
+    if (!document.hidden && audio && audio.state !== 'running') void audio.resume().catch(() => {})
+  }
+  document.addEventListener('visibilitychange', wake)
+
   return {
     get muted() {
       return muted
@@ -43,7 +49,12 @@ export function createSound() {
       if (muted) hush()
     },
     unlock() {
-      audio ??= new AudioContext()
+      if (!audio) {
+        // Safari: play along with the player's own music instead of stopping it
+        const session = (navigator as { audioSession?: { type: string } }).audioSession
+        if (session) session.type = 'ambient'
+        audio = new AudioContext()
+      }
       if (audio.state !== 'running') void audio.resume().catch(() => {})
     },
     tone,
@@ -103,6 +114,7 @@ export function createSound() {
     },
     close() {
       hush()
+      document.removeEventListener('visibilitychange', wake)
       void audio?.close().catch(() => {})
       audio = crowdGain = undefined
     },

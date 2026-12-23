@@ -9,7 +9,8 @@ then you see where everyone else landed. `view` keeps the results hidden from an
    own colours, title font and shadows.
 2. Add a `/split-the-g` route with `meta: { fullscreen: true }`, like BK Bird. Show
    `<SplitTheGPage :api="{ state, start, finish }" @feel="yourHaptics" />`. Put the site's header with its back button in
-   the `header` slot: the home-screen app has no browser back button.
+   the `header` slot: the home-screen app has no browser back button. Leave its right side
+   free for the sound button.
 3. Save one `Day` per date (`dayOf(Date.now())`, Toronto time) and write three signed-in server calls with `server.ts`:
    - `state()`: `view(today, yesterday, playerId, now)`.
    - `start()`: `start(today, playerId, name, newId, seed, now)` with a random whole-number seed (0 to 2^32 - 1).

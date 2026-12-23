@@ -1,12 +1,16 @@
 # Bongaroo Derby
 
+**On hold.** To bring it back, move this folder to `games/`, change `../../games/shared/` back to `../shared/` in its
+imports, and restore its lines in `playground/` from commit `b7bafd7`.
+
 One race a night at 9 pm. Everyone bets on a Nullo and every phone shows the same race. Prototype: no real coins yet.
 
 ## Adding it to nullos.ca
 
 1. Copy this folder and `shared/` in, next to each other, and add a `/bongaroo-derby` route with `meta: { fullscreen: true }`, like BK Bird.
 2. Show `<BongarooDerbyPage :api="{ state, bet }" @feel="yourHaptics" />`. Put the site's header with its back button
-   in the `header` slot: the home-screen app has no browser back button.
+   in the `header` slot: the home-screen app has no browser back button. Leave its right side
+   free for the sound button.
 3. Save one record per night: `lockAt` (from `nextLockAt` in `server.ts`), `raceAt` (`lockAt + LOCK_MS`), the runners with
    their strengths frozen for that night, and the bets.
 4. Write two signed-in server calls:

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { vPop } from '../shared/fx'
+import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import SoundButton from '../shared/SoundButton.vue'
 import type { CrashApi, CrashState } from './game'
 import { BETS, climbAt, MAX, multiplierAt, timeTo } from './rules'
 import { createScene } from './scene'
@@ -322,9 +322,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex h-svh touch-manipulation flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Nullo Crash</h1></slot>
+    <GameHeader :sound="sound">
+      <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Nullo Crash</h1></slot>
+    </GameHeader>
 
     <ul class="flex h-13 shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-2" aria-label="Who's in">
       <li v-if="!data?.players.length" class="w-full text-center text-sm font-bold text-black/60">Nobody's in yet</li>
@@ -374,7 +376,6 @@ onBeforeUnmount(() => {
           {{ fall.toFixed(2) }}x
         </li>
       </ol>
-      <SoundButton :sound="sound" class="absolute right-2 bottom-2" />
     </div>
 
     <div class="mx-auto flex h-56 w-full max-w-sm shrink-0 flex-col justify-center gap-2 px-4 py-3 text-center">

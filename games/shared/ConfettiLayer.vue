@@ -43,9 +43,15 @@ function draw(now: number) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
   last = now
   const ratio = Math.min(2, window.devicePixelRatio || 1)
-  el.width = Math.round(el.clientWidth * ratio)
-  el.height = Math.round(el.clientHeight * ratio)
-  c.scale(ratio, ratio)
+  const width = Math.round(el.clientWidth * ratio)
+  const height = Math.round(el.clientHeight * ratio)
+  // Resizing makes a whole new canvas, which is slow on iPhones: only when needed.
+  if (el.width !== width || el.height !== height) {
+    el.width = width
+    el.height = height
+  }
+  c.setTransform(ratio, 0, 0, ratio, 0, 0)
+  c.clearRect(0, 0, el.clientWidth, el.clientHeight)
   bits = bits.filter((b) => (b.age += dt) < b.life)
   for (const b of bits) {
     b.vx *= Math.exp(-dt * 1.8)

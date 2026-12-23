@@ -2,8 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ConfettiLayer from '../shared/ConfettiLayer.vue'
 import { isCalm, shake, vPop } from '../shared/fx'
+import GameHeader from '../shared/GameHeader.vue'
 import { createSound } from '../shared/sound'
-import SoundButton from '../shared/SoundButton.vue'
 import type { Drop, PlinkoApi } from './game'
 import { BETS, ROWS, SLOTS, slotOf } from './rules'
 import { createScene, layout, slotColor } from './scene'
@@ -189,9 +189,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex h-svh touch-manipulation flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
+    class="flex h-svh touch-manipulation pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden bg-white select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
   >
-    <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Plinko</h1></slot>
+    <GameHeader :sound="sound">
+      <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Plinko</h1></slot>
+    </GameHeader>
     <div ref="box" class="relative min-h-0 flex-1 overflow-hidden border-y-[3px] border-black bg-[#160a3d]">
       <canvas ref="canvas" class="absolute inset-0 block h-full w-full" role="img" aria-label="Plinko board"></canvas>
       <p
@@ -201,10 +203,9 @@ onBeforeUnmount(() => {
       >
         {{ tally > 0 ? `+${tally}` : tally }}
       </p>
-      <SoundButton :sound="sound" class="absolute top-2 right-2" />
       <TransitionGroup
         tag="ol"
-        class="pointer-events-none absolute top-15 right-2 flex w-11 flex-col gap-1"
+        class="pointer-events-none absolute top-2 right-2 flex w-11 flex-col gap-1"
         enter-from-class="-translate-y-3 scale-50 opacity-0"
         enter-active-class="transition duration-200"
         move-class="transition duration-200"

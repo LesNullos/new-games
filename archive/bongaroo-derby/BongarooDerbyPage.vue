@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import ConfettiLayer from '../shared/ConfettiLayer.vue'
-import { isCalm, shake, vPop } from '../shared/fx'
-import { createSound } from '../shared/sound'
-import SoundButton from '../shared/SoundButton.vue'
+import ConfettiLayer from '../../games/shared/ConfettiLayer.vue'
+import { isCalm, shake, vPop } from '../../games/shared/fx'
+import GameHeader from '../../games/shared/GameHeader.vue'
+import { createSound } from '../../games/shared/sound'
 import type { DerbyApi, DerbyState } from './game'
 import RooPicture from './RooPicture.vue'
 import { BETS, createRace, isSlow, oddsOf, payout, progressAt, RACE_MS, raceTime } from './rules'
@@ -265,7 +265,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-svh touch-manipulation flex-col overflow-hidden select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] bg-white">
-    <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Bongaroo Derby</h1></slot>
+    <GameHeader :sound="sound">
+      <slot name="header"><h1 class="py-2 text-center font-tusker-7600 text-3xl uppercase">Bongaroo Derby</h1></slot>
+    </GameHeader>
     <p
       class="border-y-[3px] border-black py-1 text-center text-lg font-black tabular-nums"
       :class="stretch ? 'bg-reddy' : 'bg-yellowy'"
@@ -357,7 +359,6 @@ onBeforeUnmount(() => {
           </p>
           <p v-else class="font-bold">No bet this time. Enjoy the race!</p>
         </template>
-        <SoundButton :sound="sound" class="absolute top-2 right-2" />
         <p v-if="inPlay && phase !== 'racing'" class="text-sm font-bold text-black/60">{{ inPlay }} coins riding on this race</p>
       </div>
     </div>
